@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CalendarConfig } from "./config.js";
 import { InvalidInput } from "./errors.js";
 import { type NewEventInput, newEvent, timestamp, titleWarning } from "./newEvent.js";
+import type { Recurrence } from "./recurrence.js";
 import type { Settings } from "./settings.js";
 import { removeDir, runFail, runOk, tempDir, testSettings, unfold } from "./testlib.js";
 
@@ -403,6 +404,163 @@ describe("newEvent", () => {
       const e = await runFail(newEvent(settings(), invite, UID, NOW));
       expect(e).toBeInstanceOf(InvalidInput);
       expect(e.message).toMatch(/no address known for calendar 'work'/);
+      expect(await files()).toEqual([]);
+    });
+  });
+  describe("several weekday positions in one rule", () => {
+    // 2030-01-14 is the 2nd Monday of January 2030, 2030-01-28 the 4th
+    const positions: NewEventInput = {
+      calendar: "work",
+      start: "2030-01-14T10:00",
+      end: "2030-01-14T11:30",
+      zone: "Europe/Berlin",
+      summary: "Planning",
+      recurrence: { pattern: { kind: "monthly_weekdays", nths: [2, 4], weekday: "monday" } },
+    };
+    /** UID, DTSTART and RRULE of the VEVENT (the VTIMEZONE has a DTSTART of its own) */
+    const rrule = async (name: string): Promise<string[]> => {
+      const lines = unfold(await readFile(join(dir, name), "utf8")).split("\r\n");
+      return lines
+        .slice(lines.indexOf("BEGIN:VEVENT"))
+        .filter((l) => l.startsWith("RRULE") || l.startsWith("DTSTART") || l.startsWith("UID"));
+    };
+
+    it("writes one RRULE and warns that Outlook and Exchange may not support it", async () => {
+      const out = await runOk(newEvent(settings(), positions, UID, NOW));
+      expect(await rrule(FILE)).toEqual([
+        "UID:fixed-uid",
+        "DTSTART;TZID=Europe/Berlin:20300114T100000",
+        "RRULE:FREQ=MONTHLY;BYDAY=2MO,4MO",
+      ]);
+      expect(out).toMatch(/uid fixed-uid\) in calendar 'work'/);
+      expect(out).toMatch(/WARNING: .*Outlook and Exchange.*single_position_series/);
+      expect(await files()).toEqual([FILE]);
+    });
+
+    it("has no warning for a single position or other patterns", async () => {
+      for (const pattern of [
+        { kind: "monthly_weekdays", nths: [2], weekday: "monday" },
+        { kind: "monthly_weekday", nth: 2, weekday: "monday" },
+      ] satisfies Recurrence[])
+        expect(
+          await runOk(
+            newEvent(settings(), { ...positions, recurrence: { pattern } }, `${UID}-${pattern.kind}`, NOW),
+          ),
+        ).not.toMatch(/WARNING/);
+    });
+
+    it("with compat writes one standard series per position and names every uid", async () => {
+      const out = await runOk(
+        newEvent(settings(), { ...positions, compat: "single_position_series" }, UID, NOW),
+      );
+      expect(out).toBe(
+        "Created event 'Planning' as 2 series, one per weekday position (uids fixed-uid, fixed-uid-2), in calendar 'work'.",
+      );
+      expect((await files()).sort()).toEqual(["fixed-uid-2.ics", FILE]);
+      expect(await rrule(FILE)).toEqual([
+        "UID:fixed-uid",
+        "DTSTART;TZID=Europe/Berlin:20300114T100000",
+        "RRULE:FREQ=MONTHLY;BYDAY=2MO",
+      ]);
+      expect(await rrule("fixed-uid-2.ics")).toEqual([
+        "UID:fixed-uid-2",
+        "DTSTART;TZID=Europe/Berlin:20300128T100000",
+        "RRULE:FREQ=MONTHLY;BYDAY=4MO",
+      ]);
+      expect(await readFile(join(dir, "fixed-uid-2.ics"), "utf8")).toMatch(
+        /DTEND;TZID=Europe\/Berlin:20300128T113000/,
+      );
+    });
+
+    it("with compat gives every series the reminder and the invitation", async () => {
+      await runOk(
+        newEvent(
+          settings({ email: "me@work.com", alarm: "15m" }),
+          { ...positions, compat: "single_position_series", attendees: ["you@x.com"] },
+          UID,
+          NOW,
+        ),
+      );
+      for (const name of [FILE, "fixed-uid-2.ics"]) {
+        const ics = unfold(await readFile(join(dir, name), "utf8"));
+        expect(ics).toMatch(/TRIGGER:-PT15M/);
+        expect(ics).toMatch(/ATTENDEE;[^\r]*:mailto:you@x\.com/);
+      }
+    });
+
+    it("with compat is a no-op for one position and for other patterns", async () => {
+      const out = await runOk(
+        newEvent(
+          settings(),
+          {
+            ...positions,
+            recurrence: { pattern: { kind: "daily" } },
+            start: "2030-01-14T10:00",
+            compat: "single_position_series",
+          },
+          UID,
+          NOW,
+        ),
+      );
+      expect(out).toBe("Created event 'Planning' (uid fixed-uid) in calendar 'work'.");
+      expect(await files()).toEqual([FILE]);
+    });
+
+    it("with compat refuses count, and a start that is none of the positions, and writes nothing", async () => {
+      const count = await runFail(
+        newEvent(
+          settings(),
+          {
+            ...positions,
+            compat: "single_position_series",
+            recurrence: { ...positions.recurrence!, ending: { kind: "count", count: 4 } },
+          },
+          UID,
+          NOW,
+        ),
+      );
+      expect(count.message).toMatch(/'count'/);
+      const off = await runFail(
+        newEvent(
+          settings(),
+          { ...positions, start: "2030-01-21T10:00", end: undefined, compat: "single_position_series" },
+          UID,
+          NOW,
+        ),
+      );
+      expect(off.message).toMatch(/does not satisfy the recurrence rule/);
+      expect(await files()).toEqual([]);
+    });
+
+    it("writes nothing when the uid of a later series is taken by another event", async () => {
+      await writeFile(
+        join(dir, "other.ics"),
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:fixed-uid-2\r\nDTSTAMP:20300101T000000Z\r\nDTSTART:20300101T100000Z\r\nSUMMARY:x\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      );
+      const e = await runFail(
+        newEvent(settings(), { ...positions, compat: "single_position_series" }, UID, NOW),
+      );
+      expect(e.message).toMatch(/uid fixed-uid-2 is already used/);
+      expect(await files()).toEqual(["other.ics"]);
+    });
+
+    it("names the uids already written when a later file cannot be created", async () => {
+      // an unparsable file of the very name of the second series: not a uid holder, but it blocks the create
+      await writeFile(join(dir, "fixed-uid-2.ics"), "not an event");
+      const e = await runFail(
+        newEvent(settings(), { ...positions, compat: "single_position_series" }, UID, NOW),
+      );
+      expect(e.message).toMatch(/already created before the failure: uid fixed-uid;/);
+      expect(await files()).toContain(FILE);
+    });
+
+    it("writes nothing when the file name of a later series would not be safe", async () => {
+      // 197 characters make a valid file name for the first series, `-2` makes it too long for the second
+      const long = "a".repeat(197);
+      const e = await runFail(
+        newEvent(settings(), { ...positions, compat: "single_position_series" }, long, NOW),
+      );
+      expect(e.message).toMatch(/is not a safe file name/);
       expect(await files()).toEqual([]);
     });
   });

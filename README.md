@@ -80,6 +80,11 @@ When a `new_event` call names no `calendar`, the event goes to `defaultCalendar`
 
 Examples: every 2nd Wednesday of the month `{ "pattern": { "kind": "monthly_weekday", "nth": 2, "weekday": "wednesday" } }`; the 2nd and 4th Monday `{ "pattern": { "kind": "monthly_weekdays", "nths": [2, 4], "weekday": "monday" } }` (written as `FREQ=MONTHLY;BYDAY=2MO,4MO`).
 
+#### Outlook and Exchange: several positions in one rule
+`BYDAY=2MO,4MO` is valid RFC 5545, but Outlook and Exchange model a monthly rule as one "nth weekday", so (as reported by Outlook users) they show only one of the positions or reject the event. Therefore a `new_event` that writes a `monthly_weekdays` pattern with several positions:
+- by default writes the one RFC 5545 rule and adds a `WARNING` to its result; the tool description tells the assistant to ask the user beforehand whether they or the attendees use Outlook or Exchange;
+- with `"compat": "single_position_series"` writes one standard `monthly_weekday` series per position instead (one file and one `uid` each, all named in the result; the first keeps the `uid`, the others get `-2`, `-3`, ...). Each series starts on its position's first day on or after `start` (`start` itself must be one of the positions), with the same time of day, duration and zone, and the same reminder and invitees. An `ending` of `count` is refused with it (it would count per series); `until` and `never` work. The series are independent afterwards: `update_event` and `end_event_series` act on one `uid` at a time. The option has no effect on other patterns or on a single position.
+
 Reading expands any RFC 5545 recurrence found in the files, not only these patterns: `RRULE` (including `BYSETPOS`, `BYDAY` and the like), `RDATE`, `EXDATE`, single overrides (`RECURRENCE-ID`) and `RANGE=THISANDFUTURE`. `RDATE;VALUE=PERIOD` and `RANGE=THISANDPRIOR` are not supported and are reported as problems. A series without an end is expanded only as far as the requested range.
 
 ### Time zones

@@ -1,10 +1,11 @@
 import { Effect } from "effect";
 import { resolveAddress, resolveAlarm, resolveCalendar } from "./config.js";
-import { type AppError, InvalidInput } from "./errors.js";
+import { type AppError, InvalidInput, IoError } from "./errors.js";
 import { stamp, unfoldLines } from "./ics.js";
 import { parseEventTimes } from "./range.js";
 import { buildIcs, type RecurrenceSpec } from "./recurrence.js";
 import type { Settings } from "./settings.js";
+import { type Compat, positionsWarning, type SeriesPart, seriesParts } from "./singlePosition.js";
 import { createEvent, findEvent, newFileIn, vdirOf } from "./vdir.js";
 
 export interface NewEventInput {
@@ -24,6 +25,8 @@ export interface NewEventInput {
   readonly recurrence?: RecurrenceSpec | undefined;
   readonly attendees?: readonly string[] | undefined;
   readonly organizer?: string | undefined;
+  /** `single_position_series`: a `monthly_weekdays` rule of several positions becomes one series per position */
+  readonly compat?: Compat | undefined;
 }
 
 /** ICS DTSTAMP, e.g. 20261102T100000Z */
@@ -46,15 +49,53 @@ export const newEvent = (
   uid: string,
   now: Date,
 ): Effect.Effect<string, AppError> => {
-  const warning = titleWarning(input.summary);
-  return Effect.map(create(settings, input, uid, now), (out) =>
-    warning === undefined ? out : `${out}\n${warning}`,
-  );
+  const warnings = [
+    titleWarning(input.summary),
+    input.compat === undefined ? positionsWarning(input.recurrence?.pattern) : undefined,
+  ].filter((w): w is string => w !== undefined);
+  return Effect.map(create(settings, input, uid, now), (out) => [out, ...warnings].join("\n"));
+};
+
+/** The failure `e` with the uids that were already written before it. */
+const afterCreated = (e: AppError, created: readonly string[]): AppError => {
+  const message = `${e.message} (already created before the failure: uid ${created.join(", ")}; remove those events or report the problem to the user)`;
+  return e._tag === "IoError" ? new IoError({ message }) : new InvalidInput({ message });
+};
+
+interface Built {
+  readonly uid: string;
+  readonly file: string;
+  readonly ics: string;
+}
+
+/** Writes the files one after the other; a failure names the uids written before it. */
+const writeAll = (
+  built: readonly Built[],
+  created: readonly string[] = [],
+): Effect.Effect<readonly string[], AppError> => {
+  const [next, ...rest] = built;
+  return next === undefined
+    ? Effect.succeed(created)
+    : createEvent(next.file, unfoldLines(next.ics)).pipe(
+        Effect.mapError((e) => (created.length === 0 ? e : afterCreated(e, created))),
+        Effect.flatMap(() => writeAll(rest, [...created, next.uid])),
+      );
 };
 
 const create = (
   settings: Settings,
-  { recurrence, attendees = [], organizer, calendar: named, start, end, duration, zone, ...p }: NewEventInput,
+  {
+    recurrence,
+    attendees = [],
+    organizer,
+    calendar: named,
+    start,
+    end,
+    duration,
+    zone,
+    compat,
+    ...p
+  }: NewEventInput,
   uid: string,
   now: Date,
 ): Effect.Effect<string, AppError> => {
@@ -73,46 +114,57 @@ const create = (
   return Effect.gen(function* () {
     const dir = vdirOf(settings, calendar);
     if (typeof dir !== "string") return yield* Effect.fail(dir);
-    const fullUid = uid;
-    const file = newFileIn(dir, `${fullUid}.ics`);
-    if (typeof file !== "string") return yield* Effect.fail(file);
-    const times = yield* Effect.fromResult(
-      parseEventTimes({ start, end, duration, zone }, settings.timezone),
+    const parts: readonly SeriesPart[] = yield* Effect.fromResult(
+      seriesParts({ uid, start, end, recurrence }, compat),
     );
     const from = invited
       ? yield* Effect.fromResult(resolveAddress(settings.calendars, calendar, organizer))
       : undefined;
-    // an explicit alarm wins, then the calendar's own `alarm`; `none` or neither means no reminder
-    const ics = yield* Effect.fromResult(
-      buildIcs(
-        {
-          summary: p.summary,
-          times,
-          recurrence: recurrence?.pattern,
-          ending: recurrence?.ending,
-          location: p.location,
-          description: p.description,
-          alarm: resolveAlarm(settings, calendar, p.alarm),
-          organizer: from,
-          attendees: attendees.map((a) => a.trim()),
-        },
-        fullUid,
-        timestamp(now),
-      ),
+    // everything is built and checked before the first file is written
+    const built: readonly Built[] = yield* Effect.forEach(parts, (part) =>
+      Effect.gen(function* () {
+        const file = newFileIn(dir, `${part.uid}.ics`);
+        if (typeof file !== "string") return yield* Effect.fail(file);
+        const times = yield* Effect.fromResult(
+          parseEventTimes({ start: part.start, end: part.end, duration, zone }, settings.timezone),
+        );
+        // an explicit alarm wins, then the calendar's own `alarm`; `none` or neither means no reminder
+        const ics = yield* Effect.fromResult(
+          buildIcs(
+            {
+              summary: p.summary,
+              times,
+              recurrence: part.recurrence?.pattern,
+              ending: part.recurrence?.ending,
+              location: p.location,
+              description: p.description,
+              alarm: resolveAlarm(settings, calendar, p.alarm),
+              organizer: from,
+              attendees: attendees.map((a) => a.trim()),
+            },
+            part.uid,
+            timestamp(now),
+          ),
+        );
+        // a UID is unique in its calendar collection (RFC 4791 4.1): another file with this UID means
+        // no new file. The file of this very name is left to `createEvent`, which refuses to overwrite it.
+        const holder = yield* Effect.match(findEvent(settings, calendar, part.uid), {
+          onFailure: () => undefined,
+          onSuccess: (stored) => stored,
+        });
+        if (holder !== undefined && holder.file !== file)
+          return yield* Effect.fail(
+            new InvalidInput({
+              message: `uid ${part.uid} is already used by another event in calendar '${calendar}'`,
+            }),
+          );
+        return { uid: part.uid, file, ics };
+      }),
     );
-    // a UID is unique in its calendar collection (RFC 4791 4.1): another file with this UID means
-    // no new file. The file of this very name is left to `createEvent`, which refuses to overwrite it.
-    const holder = yield* Effect.match(findEvent(settings, calendar, fullUid), {
-      onFailure: () => undefined,
-      onSuccess: (stored) => stored,
-    });
-    if (holder !== undefined && holder.file !== file)
-      return yield* Effect.fail(
-        new InvalidInput({
-          message: `uid ${fullUid} is already used by another event in calendar '${calendar}'`,
-        }),
-      );
-    yield* createEvent(file, unfoldLines(ics));
-    return `Created event '${p.summary.trim()}' (uid ${fullUid}) in calendar '${calendar}'.`;
+    const created = yield* writeAll(built);
+    const title = p.summary.trim();
+    return created.length === 1
+      ? `Created event '${title}' (uid ${created[0]}) in calendar '${calendar}'.`
+      : `Created event '${title}' as ${created.length} series, one per weekday position (uids ${created.join(", ")}), in calendar '${calendar}'.`;
   });
 };

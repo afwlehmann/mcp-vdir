@@ -151,6 +151,35 @@ describe("MCP server (in process)", () => {
     expect(ics).toMatch(/DTSTAMP:20261102T100000Z/);
   });
 
+  it("new_event with compat writes one series per weekday position; the description tells the agent to ask", async () => {
+    const { tools } = await client.listTools();
+    const tool = tools.find((t) => t.name === "new_event");
+    expect(tool?.description).toMatch(/Outlook and Exchange/);
+    expect(tool?.description).toMatch(/ask the user whether/);
+    expect(tool?.description).toMatch(/several files/);
+    expect(JSON.stringify(tool?.inputSchema)).toMatch(/single_position_series/);
+    const args = {
+      calendar: "work",
+      start: "2026-12-14T10:00",
+      duration: "1h",
+      timezone: "Europe/Berlin",
+      summary: "Planning",
+      recurrence: { pattern: { kind: "monthly_weekdays", nths: [2, 4], weekday: "monday" } },
+    };
+    const bad = await client.callTool({ name: "new_event", arguments: { ...args, compat: "outlook" } });
+    expect(isError(bad)).toBe(true);
+    const r = await client.callTool({
+      name: "new_event",
+      arguments: { ...args, compat: "single_position_series" },
+    });
+    expect(isError(r)).toBe(false);
+    expect(textOf(r)).toMatch(/uids fixed-uid, fixed-uid-2/);
+    expect((await readdir(work)).filter((n) => n.startsWith("fixed-uid")).sort()).toEqual([
+      "fixed-uid-2.ics",
+      "fixed-uid.ics",
+    ]);
+  });
+
   it("mentions khal in no tool description and no argument description", async () => {
     const { tools } = await client.listTools();
     for (const t of tools) {

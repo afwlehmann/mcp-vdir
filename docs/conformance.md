@@ -3,7 +3,7 @@
 Generated from `spec/*.json` and the tests that cite a requirement id (`itReq`). Do not edit by hand:
 `UPDATE_CONFORMANCE=1 npx vitest run src/conformance.meta.test.ts` rewrites it.
 
-Required requirements with a test: **321 of 321**.
+Required requirements with a test: **323 of 323**.
 
 ## rfc5545.json
 
@@ -375,3 +375,5 @@ Required requirements with a test: **321 of 321**.
 | `POLICY:new-event-filename-and-uid` | policy | required | `src/conformance/generation.test.ts`, `src/conformance/storage.test.ts` |
 | `POLICY:refuse-multi-uid-or-multi-type-files` | policy | required | `src/conformance/scheduling.test.ts`, `src/conformance/storage.test.ts` |
 | `POLICY:vtimezone-generated-per-tzid` | policy | required | `src/conformance/generation.test.ts` |
+| `POLICY:several-weekday-positions-one-rule` | policy | required | `src/conformance/compat.test.ts` |
+| `POLICY:single-position-series-compat` | policy | required | `src/conformance/compat.test.ts` |

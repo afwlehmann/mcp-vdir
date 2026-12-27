@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.2.0
+
+- **Outlook and Exchange and several weekday positions.** `BYDAY=2MO,4MO` (the `monthly_weekdays` pattern of 3.1.0) is valid RFC 5545, but Outlook and Exchange support only one position per monthly rule (as reported by Outlook users). `new_event` now adds a warning to its result when it writes such a rule, and the tool description tells the assistant to ask the user beforehand whether Outlook or Exchange is in use. The default output is unchanged.
+- **New `compat` argument** of `new_event`: `"single_position_series"` writes one standard `monthly_weekday` series per position (one file and `uid` each: the given `uid`, then `<uid>-2`, ...). See [Recurring events](README.md#recurring-events). An `ending` of `count` is refused with it.
+
+## 3.1.0
+
+- **`monthly_weekdays` pattern** for `new_event`: several positions of one weekday, e.g. the 2nd and 4th Monday (`FREQ=MONTHLY;BYDAY=2MO,4MO`).
+
 ## 3.0.0
 
 Version 3.0 is a breaking release: the server no longer runs `khal`. The name `mcp-khal` is historical: version 2.x ran the `khal` command line tool.

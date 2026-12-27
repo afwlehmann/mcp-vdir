@@ -14,7 +14,8 @@ export const Weekday = z.enum(["monday", "tuesday", "wednesday", "thursday", "fr
 export type Weekday = z.infer<typeof Weekday>;
 
 /** 1st..4th or last. */
-const Nth = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(-1)]);
+export const Nth = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(-1)]);
+export type Nth = z.infer<typeof Nth>;
 const Interval = z.number().int().min(1).max(99).optional().describe("Every n-th period; default 1");
 
 // Every object is strict: a rule part the caller invents (BYMONTHDAY on a weekly rule, BYSETPOS,
@@ -92,7 +93,7 @@ const BYDAY: Record<Weekday, string> = {
   saturday: "SA",
   sunday: "SU",
 };
-const WEEKDAY_BY_UTC_DAY: readonly Weekday[] = [
+export const WEEKDAY_BY_UTC_DAY: readonly Weekday[] = [
   "sunday",
   "monday",
   "tuesday",
@@ -149,6 +150,10 @@ const matchesRule = (r: Recurrence, d: Date): boolean => {
   }
 };
 
+/** The positions of a `monthly_weekdays` rule without duplicates: the 1st..4th ascending, then the last. */
+export const canonicalNths = (nths: readonly Nth[]): readonly Nth[] =>
+  [...new Set(nths)].sort((a, b) => (a === -1 ? 5 : a) - (b === -1 ? 5 : b));
+
 const intervalPart = (n: number | undefined): string[] => (n !== undefined && n > 1 ? [`INTERVAL=${n}`] : []);
 
 const ruleParts = (r: Recurrence): string[] => {
@@ -166,8 +171,7 @@ const ruleParts = (r: Recurrence): string[] => {
     case "monthly_weekday":
       return ["FREQ=MONTHLY", ...intervalPart(r.interval), `BYDAY=${r.nth}${BYDAY[r.weekday]}`];
     case "monthly_weekdays": {
-      // canonical order: the 1st..4th ascending, then the last
-      const nths = [...new Set(r.nths)].sort((a, b) => (a === -1 ? 5 : a) - (b === -1 ? 5 : b));
+      const nths = canonicalNths(r.nths);
       return [
         "FREQ=MONTHLY",
         ...intervalPart(r.interval),
