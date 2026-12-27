@@ -61,14 +61,14 @@ export const runFail = async <A, E>(eff: Effect.Effect<A, E>): Promise<E> => {
   return o.error;
 };
 
-export const tempDir = (): Promise<string> => mkdtemp(join(tmpdir(), "mcp-khal-test-"));
+export const tempDir = (): Promise<string> => mkdtemp(join(tmpdir(), "mcp-vdir-test-"));
 
 export const removeDir = (dir: string): Promise<void> => rm(dir, { recursive: true, force: true });
 
 /** Settings for tests; nothing is read from the real environment. */
 export const testSettings = (overrides: Partial<Settings> = {}): Settings => ({
   calendars: {},
-  configPath: join(tmpdir(), "mcp-khal-tests-no-such-dir", "mcp-khal.json"),
+  configPath: join(tmpdir(), "mcp-vdir-tests-no-such-dir", "mcp-vdir.json"),
   configSource: "default",
   configFound: true,
   timezone: "Europe/Berlin",

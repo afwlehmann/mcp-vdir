@@ -30,7 +30,7 @@ let
         stub
         (import ./hm-module.nix { inherit self; })
         {
-          programs.mcp-khal = {
+          programs.mcp-vdir = {
             enable = true;
             package = pkgs.hello; # stand-in for the server; evaluated, never built
           }
@@ -43,9 +43,9 @@ let
 
   # forces only the option under test; the stand-in package must not be evaluated deeply
   throws = value: !(builtins.tryEval (builtins.deepSeq value true)).success;
-  calendarsOf = extra: (evaluateWith extra).programs.mcp-khal.calendars;
+  calendarsOf = extra: (evaluateWith extra).programs.mcp-vdir.calendars;
 
-  configOf = config: config.xdg.configFile."mcp-khal.json".text;
+  configOf = config: config.xdg.configFile."mcp-vdir.json".text;
   expectedWith =
     {
       defaultCalendar ? null,
@@ -143,7 +143,7 @@ assert lib.assertMsg
       calendars = acceptedCalendars;
     }
   )
-  "per-calendar settings (path, address and reminder in m, h, d, 0m and none) must be written to mcp-khal.json";
+  "per-calendar settings (path, address and reminder in m, h, d, 0m and none) must be written to mcp-vdir.json";
 assert lib.assertMsg (
   configOf evaluate == expectedWith { }
 ) "the file is written even without calendars, and has no khal key";
@@ -151,9 +151,9 @@ assert lib.assertMsg (
   !(builtins.hasAttr "khal" (
     builtins.fromJSON (builtins.unsafeDiscardStringContext (configOf evaluate))
   ))
-) "mcp-khal.json must not contain a khal key";
+) "mcp-vdir.json must not contain a khal key";
 assert lib.assertMsg (
-  !(evaluate.programs.mcp-khal ? khalPackage)
+  !(evaluate.programs.mcp-vdir ? khalPackage)
 ) "there must be no khalPackage option: khal is not used any more";
 assert lib.assertMsg (lib.elem pkgs.hello evaluate.home.packages)
   "the configured package must be installed";
@@ -185,13 +185,13 @@ assert lib.assertMsg (throws (calendarsOf {
   calendars.work.email = "me@example.com";
 })) "a calendar without path must be rejected: path is required";
 assert lib.assertMsg (lib.all (
-  v: throws (evaluateWith { defaultCalendar = v; }).programs.mcp-khal.defaultCalendar
+  v: throws (evaluateWith { defaultCalendar = v; }).programs.mcp-vdir.defaultCalendar
 ) rejectedCalendarNames) "invalid default calendar names must be rejected";
 assert lib.assertMsg (
   !(builtins.hasAttr "defaultCalendar" (
     builtins.fromJSON (builtins.unsafeDiscardStringContext (configOf evaluate))
   ))
-) "an unset defaultCalendar must stay out of mcp-khal.json";
+) "an unset defaultCalendar must stay out of mcp-vdir.json";
 assert lib.assertMsg (throws (calendarsOf {
   calendars.work = {
     path = dir "work";
@@ -202,4 +202,4 @@ assert lib.assertMsg (throws (calendarsOf {
   calendars.work = "me@example.com";
 })) "a calendar must be an object, not a plain address";
 
-pkgs.runCommand "mcp-khal-hm-module-check" { } "touch $out"
+pkgs.runCommand "mcp-vdir-hm-module-check" { } "touch $out"

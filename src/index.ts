@@ -25,7 +25,7 @@ const startup = Effect.gen(function* () {
 const settings = await Effect.runPromise(
   Effect.match(startup, {
     onFailure: (e) => {
-      console.error(`mcp-khal cannot start: ${e._tag}: ${e.message}`);
+      console.error(`mcp-vdir cannot start: ${e._tag}: ${e.message}`);
       return undefined;
     },
     onSuccess: (s) => s,

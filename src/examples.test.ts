@@ -7,9 +7,9 @@ import { unwrap } from "./testlib.js";
 const example = async (name: string): Promise<string> =>
   readFile(fileURLToPath(new URL(`../examples/${name}`, import.meta.url)), "utf8");
 
-describe("examples/mcp-khal.json", () => {
+describe("examples/mcp-vdir.json", () => {
   it("is a valid config, so the documentation can never drift from the parser", async () => {
-    const config = unwrap(parseConfig(await example("mcp-khal.json")));
+    const config = unwrap(parseConfig(await example("mcp-vdir.json")));
     expect(config).toEqual({
       defaultCalendar: "work",
       calendars: {
@@ -21,7 +21,7 @@ describe("examples/mcp-khal.json", () => {
   });
 
   it("uses every key the config knows", async () => {
-    const keys = Object.keys(JSON.parse(await example("mcp-khal.json")) as object).sort();
+    const keys = Object.keys(JSON.parse(await example("mcp-vdir.json")) as object).sort();
     expect(keys).toEqual([...CONFIG_KEYS].sort());
   });
 });

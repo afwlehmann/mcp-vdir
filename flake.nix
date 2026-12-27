@@ -32,12 +32,12 @@
     in
     {
       packages = forEachSystem (system: {
-        mcp-khal = (pkgsFor system).callPackage ./nix/package.nix { };
-        default = self.packages.${system}.mcp-khal;
+        mcp-vdir = (pkgsFor system).callPackage ./nix/package.nix { };
+        default = self.packages.${system}.mcp-vdir;
       });
 
       overlays.default = final: _prev: {
-        mcp-khal = final.callPackage ./nix/package.nix { };
+        mcp-vdir = final.callPackage ./nix/package.nix { };
       };
 
       homeModules.default = import ./nix/hm-module.nix { inherit self; };

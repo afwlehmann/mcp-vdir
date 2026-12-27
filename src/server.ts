@@ -54,7 +54,7 @@ export interface ServerDeps {
 }
 
 export const createServer = (settings: Settings, deps: ServerDeps): McpServer => {
-  const server = new McpServer({ name: "mcp-khal", version: "3.2.0" });
+  const server = new McpServer({ name: "mcp-vdir", version: "4.0.0" });
 
   server.tool("list_calendars", "List the configured calendars (names, sorted), one per line.", {}, () =>
     respond(
@@ -135,7 +135,7 @@ export const createServer = (settings: Settings, deps: ServerDeps): McpServer =>
         .max(MAX_ADDRESS)
         .optional()
         .describe(
-          "Override the organizer address; default is the calendar's configured email (`mcp-khal setup`)",
+          "Override the organizer address; default is the calendar's configured email (`mcp-vdir setup`)",
         ),
     },
     ({ timezone, ...p }) =>

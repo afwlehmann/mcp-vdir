@@ -44,14 +44,14 @@ export const checkVdirs = (settings: Settings): Effect.Effect<Validated<readonly
 export const preflight = (settings: Settings): Effect.Effect<Settings, AppError> =>
   Effect.gen(function* () {
     const configFile: Validated<void> =
-      settings.configSource === "MCP_KHAL_CONFIG" && !settings.configFound
-        ? problem(`MCP_KHAL_CONFIG points to ${settings.configPath}, which does not exist`)
+      settings.configSource === "MCP_VDIR_CONFIG" && !settings.configFound
+        ? problem(`MCP_VDIR_CONFIG points to ${settings.configPath}, which does not exist`)
         : valid(undefined);
 
     const noCalendars: Validated<void> =
       Object.keys(settings.calendars).length === 0
         ? problem(
-            `no calendars are configured in ${settings.configPath}: add calendars.<name>.path (the folder of the calendar's .ics files), set MCP_KHAL_CALENDARS_<NAME>_PATH, or run \`mcp-khal setup\``,
+            `no calendars are configured in ${settings.configPath}: add calendars.<name>.path (the folder of the calendar's .ics files), set MCP_VDIR_CALENDARS_<NAME>_PATH, or run \`mcp-vdir setup\``,
           )
         : valid(undefined);
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Entry point and process edge: `mcp-khal` starts the MCP server, `mcp-khal setup` runs the
+// Entry point and process edge: `mcp-vdir` starts the MCP server, `mcp-vdir setup` runs the
 // interactive setup. This is the only place (besides index.ts) that reads process state.
 import { homedir } from "node:os";
 import { createInterface } from "node:readline/promises";
@@ -24,6 +24,6 @@ if (command === "setup") {
 } else if (command === undefined) {
   await import("./index.js");
 } else {
-  console.error(`unknown command '${command}'. Usage: mcp-khal [setup]`);
+  console.error(`unknown command '${command}'. Usage: mcp-vdir [setup]`);
   process.exitCode = 2;
 }

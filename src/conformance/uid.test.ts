@@ -18,7 +18,7 @@ itReq(
       const settings = await sb.settings(["work"]);
       const server = createServer(settings, { uid: randomUUID, now: () => new Date("2026-11-02T10:00:00Z") });
       const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-      const client = new Client({ name: "mcp-khal-test", version: "0.0.0" });
+      const client = new Client({ name: "mcp-vdir-test", version: "0.0.0" });
       await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
       const r = await client.callTool({
         name: "new_event",

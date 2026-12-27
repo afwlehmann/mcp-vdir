@@ -7,7 +7,7 @@
 }:
 
 let
-  cfg = config.programs.mcp-khal;
+  cfg = config.programs.mcp-vdir;
 
   # same rule as `isEmail` in src/config.ts: the server rejects a config with any other value
   part = "[^[:space:]@,;:<>]+";
@@ -61,14 +61,14 @@ let
   };
 in
 {
-  options.programs.mcp-khal = {
-    enable = lib.mkEnableOption "the mcp-khal MCP server";
+  options.programs.mcp-vdir = {
+    enable = lib.mkEnableOption "the mcp-vdir MCP server";
 
     package = lib.mkOption {
       type = lib.types.package;
       default = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
-      defaultText = lib.literalExpression "mcp-khal.packages.\${pkgs.stdenv.hostPlatform.system}.default";
-      description = "The mcp-khal package.";
+      defaultText = lib.literalExpression "mcp-vdir.packages.\${pkgs.stdenv.hostPlatform.system}.default";
+      description = "The mcp-vdir package.";
     };
 
     defaultCalendar = lib.mkOption {
@@ -103,7 +103,7 @@ in
       };
       description = ''
         The calendars, by name. Each needs the `path` of its vdir; your address on the calendar
-        (the organizer of invites; replaces the interactive `mcp-khal setup`) and the reminder
+        (the organizer of invites; replaces the interactive `mcp-vdir setup`) and the reminder
         for new events there are optional.
       '';
     };
@@ -112,7 +112,7 @@ in
   config = lib.mkIf cfg.enable {
     home.packages = [ cfg.package ];
 
-    xdg.configFile."mcp-khal.json".text =
+    xdg.configFile."mcp-vdir.json".text =
       builtins.toJSON (
         {
           calendars = lib.mapAttrs (_: calendar: lib.filterAttrs (_: v: v != null) calendar) cfg.calendars;

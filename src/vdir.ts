@@ -228,7 +228,7 @@ const DEFAULT_MODE = 0o644;
 
 /** A temporary name next to the target: hidden, unique per write, ending in `.tmp` (never an item). */
 export const tempNameIn = (file: string, token: string): string =>
-  join(dirname(file), `.${basename(file)}.${token}.mcp-khal.tmp`);
+  join(dirname(file), `.${basename(file)}.${token}.mcp-vdir.tmp`);
 
 /** The random part is read inside the effect, once per write. */
 const tempName = (file: string): string => tempNameIn(file, randomBytes(8).toString("hex"));

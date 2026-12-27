@@ -40,7 +40,7 @@ describe("tools that change existing events (in process)", () => {
       { uid: () => "fixed-uid", now: () => new Date("2030-01-01T10:00:00Z") },
     );
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-    client = new Client({ name: "mcp-khal-test", version: "0.0.0" });
+    client = new Client({ name: "mcp-vdir-test", version: "0.0.0" });
     await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
   });
   afterAll(async () => {

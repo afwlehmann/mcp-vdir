@@ -39,11 +39,11 @@ describe("buildSettings", () => {
     const s = buildSettings({
       config,
       configPath: "/c.json",
-      configSource: "MCP_KHAL_CONFIG",
+      configSource: "MCP_VDIR_CONFIG",
       configFound: false,
       timezone: "UTC",
     });
-    expect(s).toMatchObject({ configSource: "MCP_KHAL_CONFIG", configFound: false });
+    expect(s).toMatchObject({ configSource: "MCP_VDIR_CONFIG", configFound: false });
   });
 });
 
@@ -71,13 +71,13 @@ describe("loadSettings", () => {
     timezone: "Europe/Berlin",
   });
 
-  it("reads the config file named by MCP_KHAL_CONFIG exactly once into the settings", async () => {
+  it("reads the config file named by MCP_VDIR_CONFIG exactly once into the settings", async () => {
     const path = join(dir, "cfg.json");
     await writeFile(
       path,
       serializeConfig({ calendars: { work: { path: "/cal/work", email: "me@work.com" } } }),
     );
-    const s = await runOk(loadSettings(input({ MCP_KHAL_CONFIG: path })));
+    const s = await runOk(loadSettings(input({ MCP_VDIR_CONFIG: path })));
     expect(s).toMatchObject({
       calendars: { work: { path: "/cal/work", email: "me@work.com" } },
       configPath: path,
@@ -86,13 +86,13 @@ describe("loadSettings", () => {
 
   it("falls back to XDG_CONFIG_HOME and then ~/.config", async () => {
     expect((await runOk(loadSettings(input({ XDG_CONFIG_HOME: "/xdg" })))).configPath).toBe(
-      "/xdg/mcp-khal.json",
+      "/xdg/mcp-vdir.json",
     );
-    expect((await runOk(loadSettings(input({})))).configPath).toBe(join(dir, ".config", "mcp-khal.json"));
+    expect((await runOk(loadSettings(input({})))).configPath).toBe(join(dir, ".config", "mcp-vdir.json"));
   });
 
   it("uses the defaults when there is no config file", async () => {
-    const s = await runOk(loadSettings(input({ MCP_KHAL_CONFIG: join(dir, "missing.json") })));
+    const s = await runOk(loadSettings(input({ MCP_VDIR_CONFIG: join(dir, "missing.json") })));
     expect(s).toMatchObject({ calendars: {} });
     expect("defaultCalendar" in s).toBe(false);
   });
@@ -103,7 +103,7 @@ describe("loadSettings", () => {
       path,
       '{"defaultCalendar":"work","calendars":{"work":{"path":"/cal/work","email":"me@work.com","alarm":"1d"},"home":{"path":"/cal/home","alarm":"none"}}}',
     );
-    const s = await runOk(loadSettings(input({ MCP_KHAL_CONFIG: path })));
+    const s = await runOk(loadSettings(input({ MCP_VDIR_CONFIG: path })));
     expect(s.defaultCalendar).toBe("work");
     expect(s.calendars).toEqual({
       work: { path: "/cal/work", email: "me@work.com", alarm: "1d" },
@@ -114,18 +114,20 @@ describe("loadSettings", () => {
   it("rejects a 'khal' key in the file like any other unknown key", async () => {
     const path = join(dir, "old.json");
     await writeFile(path, '{"khal":"/opt/khal","calendars":{"work":{"path":"/cal/work"}}}');
-    const e = await runFail(loadSettings(input({ MCP_KHAL_CONFIG: path })));
+    const e = await runFail(loadSettings(input({ MCP_VDIR_CONFIG: path })));
     expect(e.message).toContain("unknown config key 'khal'");
   });
 
   it("does not read any variable but the location of the config file", async () => {
     const path = join(dir, "bin.json");
     await writeFile(path, "{}");
-    const s = await runOk(loadSettings(input({ MCP_KHAL_CONFIG: path, MCP_KHAL_BIN: "/opt/khal" })));
+    const s = await runOk(
+      loadSettings(input({ MCP_VDIR_CONFIG: path, MCP_KHAL_BIN: "/opt/khal", MCP_KHAL_CONFIG: "/old.json" })),
+    );
     expect(s).toEqual({
       calendars: {},
       configPath: path,
-      configSource: "MCP_KHAL_CONFIG",
+      configSource: "MCP_VDIR_CONFIG",
       configFound: true,
       timezone: "Europe/Berlin",
     });
@@ -156,7 +158,7 @@ describe("loadSettings", () => {
   ])("refuses to start with an invalid config: %s", async (content, message) => {
     const path = join(dir, "bad.json");
     await writeFile(path, content);
-    const e = await runFail(loadSettings(input({ MCP_KHAL_CONFIG: path })));
+    const e = await runFail(loadSettings(input({ MCP_VDIR_CONFIG: path })));
     expect(e).toBeInstanceOf(InvalidInput);
     expect(e.message).toMatch(message);
   });
@@ -164,10 +166,10 @@ describe("loadSettings", () => {
   it("records where the config path came from and whether the file exists", async () => {
     const present = join(dir, "present.json");
     await writeFile(present, "{}");
-    const found = await runOk(loadSettings(input({ MCP_KHAL_CONFIG: present })));
-    expect(found).toMatchObject({ configSource: "MCP_KHAL_CONFIG", configFound: true });
-    const missing = await runOk(loadSettings(input({ MCP_KHAL_CONFIG: join(dir, "nope.json") })));
-    expect(missing).toMatchObject({ configSource: "MCP_KHAL_CONFIG", configFound: false });
+    const found = await runOk(loadSettings(input({ MCP_VDIR_CONFIG: present })));
+    expect(found).toMatchObject({ configSource: "MCP_VDIR_CONFIG", configFound: true });
+    const missing = await runOk(loadSettings(input({ MCP_VDIR_CONFIG: join(dir, "nope.json") })));
+    expect(missing).toMatchObject({ configSource: "MCP_VDIR_CONFIG", configFound: false });
     expect(await runOk(loadSettings(input({ XDG_CONFIG_HOME: "/xdg" })))).toMatchObject({
       configSource: "XDG_CONFIG_HOME",
     });
@@ -177,12 +179,12 @@ describe("loadSettings", () => {
   it("trims the environment variables it reads", async () => {
     const path = join(dir, "trim.json");
     await writeFile(path, "{}");
-    const s = await runOk(loadSettings(input({ MCP_KHAL_CONFIG: `  ${path}\n` })));
+    const s = await runOk(loadSettings(input({ MCP_VDIR_CONFIG: `  ${path}\n` })));
     expect(s.configPath).toBe(path);
   });
 
   it.each([
-    [{ MCP_KHAL_CONFIG: "relative/cfg.json" }, /MCP_KHAL_CONFIG must be an absolute path/],
+    [{ MCP_VDIR_CONFIG: "relative/cfg.json" }, /MCP_VDIR_CONFIG must be an absolute path/],
     [{ XDG_CONFIG_HOME: "relative" }, /XDG_CONFIG_HOME must be an absolute path/],
   ])("refuses to start with an invalid environment: %j", async (env, message) => {
     const e = await runFail(loadSettings(input(env)));
@@ -208,7 +210,7 @@ describe("loadSettings", () => {
     const path = join(dir, "both.json");
     await writeFile(path, '{"typo":1,"defaultAlarm":"soon","calendars":{"work":{"alarm":"soon"}}}');
     const e = await runFail(
-      loadSettings({ env: { MCP_KHAL_CONFIG: path }, home: dir, timezone: "Not/AZone" }),
+      loadSettings({ env: { MCP_VDIR_CONFIG: path }, home: dir, timezone: "Not/AZone" }),
     );
     expect(e.message).toMatch(/^5 problems:/);
     for (const part of [
@@ -223,16 +225,16 @@ describe("loadSettings", () => {
 
   it("reports a bad location together with a bad time zone, without reading a file", async () => {
     const e = await runFail(
-      loadSettings({ env: { MCP_KHAL_CONFIG: "rel.json" }, home: dir, timezone: "Mars" }),
+      loadSettings({ env: { MCP_VDIR_CONFIG: "rel.json" }, home: dir, timezone: "Mars" }),
     );
     expect(e.message).toMatch(/^2 problems:/);
-    expect(e.message).toContain("MCP_KHAL_CONFIG must be an absolute path");
+    expect(e.message).toContain("MCP_VDIR_CONFIG must be an absolute path");
     expect(e.message).toContain("host time zone must be a known IANA zone");
   });
 
   it("fails on a corrupt config instead of starting with guesses", async () => {
     const path = join(dir, "corrupt.json");
     await writeFile(path, "{ not json");
-    expect(await runFail(loadSettings(input({ MCP_KHAL_CONFIG: path })))).toBeInstanceOf(InvalidInput);
+    expect(await runFail(loadSettings(input({ MCP_VDIR_CONFIG: path })))).toBeInstanceOf(InvalidInput);
   });
 });

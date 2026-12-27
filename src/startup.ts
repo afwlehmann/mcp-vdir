@@ -48,4 +48,4 @@ export const startupReport = (settings: Settings): Record<string, unknown> => ({
 
 /** The line the server logs once at startup (to stderr; stdout belongs to the MCP protocol). */
 export const startupLine = (settings: Settings): string =>
-  `mcp-khal starting with configuration ${JSON.stringify(sanitize(startupReport(settings)))}`;
+  `mcp-vdir starting with configuration ${JSON.stringify(sanitize(startupReport(settings)))}`;

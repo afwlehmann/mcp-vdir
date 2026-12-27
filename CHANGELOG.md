@@ -1,5 +1,15 @@
 # Changelog
 
+## 4.0.0
+
+Version 4.0 renames the project from `mcp-khal` to `mcp-vdir`, because the server no longer uses khal (since 3.0). There are no functional changes; the rename breaks existing setups.
+
+- **Binary and package** are `mcp-vdir` (was `mcp-khal`). Update the command in your MCP client configuration.
+- **Environment variables** start with `MCP_VDIR_` (was `MCP_KHAL_`), for example `MCP_VDIR_CONFIG`. The old names are not read.
+- **Config file** is `mcp-vdir.json` (was `mcp-khal.json`), also in `$XDG_CONFIG_HOME`.
+- **Home Manager:** `programs.mcp-vdir` (was `programs.mcp-khal`); the flake package is `mcp-vdir`.
+- The GitHub repository is renamed to `mcp-vdir`; the old URL redirects.
+
 ## 3.2.0
 
 - **Outlook and Exchange and several weekday positions.** `BYDAY=2MO,4MO` (the `monthly_weekdays` pattern of 3.1.0) is valid RFC 5545, but Outlook and Exchange support only one position per monthly rule (as reported by Outlook users). `new_event` now adds a warning to its result when it writes such a rule, and the tool description tells the assistant to ask the user beforehand whether Outlook or Exchange is in use. The default output is unchanged.

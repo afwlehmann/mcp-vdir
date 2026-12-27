@@ -272,8 +272,8 @@ describe("writing", () => {
     "the temporary file is hidden, unique, next to the target and ends in .tmp",
     () => {
       const t = tempNameIn("/v/abc.ics", "0123");
-      expect(t).toBe("/v/.abc.ics.0123.mcp-khal.tmp");
-      expect(isEventFile(".abc.ics.0123.mcp-khal.tmp")).toBe(false);
+      expect(t).toBe("/v/.abc.ics.0123.mcp-vdir.tmp");
+      expect(isEventFile(".abc.ics.0123.mcp-vdir.tmp")).toBe(false);
       expect(tempNameIn("/v/abc.ics", "4567")).not.toBe(t);
     },
   );
@@ -341,7 +341,7 @@ describe("writing", () => {
     await put("a.ics", event("a"));
     const victim = join(sb.dir, "victim");
     await writeFile(victim, "precious");
-    await symlink(victim, join(dir, ".a.ics.mcp-khal.tmp"));
+    await symlink(victim, join(dir, ".a.ics.mcp-vdir.tmp"));
     const stored = await runOk(find("a"));
     await runOk(writeEvent(stored.file, stored.lines, stored.etag));
     expect(await readFile(victim, "utf8")).toBe("precious");

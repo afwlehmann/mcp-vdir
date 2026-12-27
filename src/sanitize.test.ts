@@ -148,7 +148,7 @@ describe("the tools refuse malformed input before touching anything", () => {
       },
     );
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-    client = new Client({ name: "mcp-khal-test", version: "0.0.0" });
+    client = new Client({ name: "mcp-vdir-test", version: "0.0.0" });
     await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
   });
   afterAll(async () => {

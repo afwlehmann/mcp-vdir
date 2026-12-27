@@ -31,7 +31,7 @@ buildNpmPackage {
     ];
   };
 
-  npmDepsHash = "sha256-JAVaUXaPuRTarKjJZBlyK598ZS0oLQySflfpW+F2w8U=";
+  npmDepsHash = "sha256-TCeS4Sg2dA4+wgZjudN6QwKdbcm8ZDTdCeDo2RowpZA=";
 
   doCheck = true;
   checkPhase = ''
@@ -43,25 +43,25 @@ buildNpmPackage {
   # documentation and the example config go to share/doc/<name>, the Nix counterpart of
   # /usr/share/doc/<name>; the config itself is per user (~/.config), so nothing goes to etc
   postInstall = ''
-    install -Dm644 examples/mcp-khal.json $out/share/doc/mcp-khal/examples/mcp-khal.json
-    install -Dm644 README.md $out/share/doc/mcp-khal/README.md
+    install -Dm644 examples/mcp-vdir.json $out/share/doc/mcp-vdir/examples/mcp-vdir.json
+    install -Dm644 README.md $out/share/doc/mcp-vdir/README.md
   '';
 
   doInstallCheck = true;
   installCheckPhase = ''
     runHook preInstallCheck
     rc=0
-    $out/bin/mcp-khal --bogus 2>/dev/null || rc=$?
+    $out/bin/mcp-vdir --bogus 2>/dev/null || rc=$?
     test "$rc" -eq 2
-    test -f $out/share/doc/mcp-khal/examples/mcp-khal.json
-    test -f $out/share/doc/mcp-khal/README.md
+    test -f $out/share/doc/mcp-vdir/examples/mcp-vdir.json
+    test -f $out/share/doc/mcp-vdir/README.md
     runHook postInstallCheck
   '';
 
   meta = {
     description = "MCP server for reading and changing events in local .ics calendars (vdir)";
     license = lib.licenses.mit;
-    mainProgram = "mcp-khal";
+    mainProgram = "mcp-vdir";
     platforms = lib.platforms.unix;
   };
 }

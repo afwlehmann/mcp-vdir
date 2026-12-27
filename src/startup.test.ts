@@ -106,7 +106,7 @@ describe("startupLine", () => {
     const line = startupLine(
       testSettings({ calendars: { work: { path: "/cal/work", email: "me@work.com" } } }),
     );
-    expect(line).toMatch(/^mcp-khal starting with configuration \{/);
+    expect(line).toMatch(/^mcp-vdir starting with configuration \{/);
     expect(line).toContain("m***@work.com");
     expect(line).toContain("/cal/work");
     expect(line).not.toContain("me@work.com");

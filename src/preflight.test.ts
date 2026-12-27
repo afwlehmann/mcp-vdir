@@ -32,23 +32,23 @@ describe("preflight", () => {
     );
   });
 
-  it("requires a config file that MCP_KHAL_CONFIG names explicitly", async () => {
+  it("requires a config file that MCP_VDIR_CONFIG names explicitly", async () => {
     const e = await runFail(
       preflight(
         await box.settings(["work"], {
-          configSource: "MCP_KHAL_CONFIG",
+          configSource: "MCP_VDIR_CONFIG",
           configFound: false,
           configPath: "/x/cfg.json",
         }),
       ),
     );
     expect(e).toBeInstanceOf(InvalidInput);
-    expect(e.message).toBe("MCP_KHAL_CONFIG points to /x/cfg.json, which does not exist");
+    expect(e.message).toBe("MCP_VDIR_CONFIG points to /x/cfg.json, which does not exist");
   });
 
-  it("accepts an MCP_KHAL_CONFIG file that exists", async () => {
+  it("accepts an MCP_VDIR_CONFIG file that exists", async () => {
     await runOk(
-      preflight(await box.settings(["work"], { configSource: "MCP_KHAL_CONFIG", configFound: true })),
+      preflight(await box.settings(["work"], { configSource: "MCP_VDIR_CONFIG", configFound: true })),
     );
   });
 
@@ -57,7 +57,7 @@ describe("preflight", () => {
     expect(e).toBeInstanceOf(InvalidInput);
     expect(e.message).toContain("no calendars are configured");
     expect(e.message).toContain(join(box.dir, "cfg.json"));
-    expect(e.message).toContain("mcp-khal setup");
+    expect(e.message).toContain("mcp-vdir setup");
   });
 
   it("names a calendar whose path does not exist", async () => {
@@ -104,7 +104,7 @@ describe("preflight", () => {
     const e = await runFail(
       preflight(
         testSettings({
-          configSource: "MCP_KHAL_CONFIG",
+          configSource: "MCP_VDIR_CONFIG",
           configFound: false,
           configPath: "/x/cfg.json",
           calendars: {
@@ -115,7 +115,7 @@ describe("preflight", () => {
       ),
     );
     expect(e.message).toMatch(/^3 problems:/);
-    expect(e.message).toContain("MCP_KHAL_CONFIG points to /x/cfg.json");
+    expect(e.message).toContain("MCP_VDIR_CONFIG points to /x/cfg.json");
     expect(e.message).toContain("calendars.home.path");
     expect(e.message).toContain("calendars.work.path");
     expect(e.message.indexOf("calendars.home")).toBeLessThan(e.message.indexOf("calendars.work"));
@@ -124,7 +124,7 @@ describe("preflight", () => {
   it("reports a missing config file and the lack of calendars together", async () => {
     const e = await runFail(
       preflight(
-        testSettings({ configSource: "MCP_KHAL_CONFIG", configFound: false, configPath: "/x/c.json" }),
+        testSettings({ configSource: "MCP_VDIR_CONFIG", configFound: false, configPath: "/x/c.json" }),
       ),
     );
     expect(e.message).toMatch(/^2 problems:/);

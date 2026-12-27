@@ -17,7 +17,7 @@ const connect = async (calendars: Calendars): Promise<Client> => {
     now: () => new Date("2026-11-02T10:00:00Z"),
   });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-  const client = new Client({ name: "mcp-khal-test", version: "0.0.0" });
+  const client = new Client({ name: "mcp-vdir-test", version: "0.0.0" });
   await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
   return client;
 };
@@ -183,7 +183,7 @@ describe("MCP server (in process)", () => {
   it("mentions khal in no tool description and no argument description", async () => {
     const { tools } = await client.listTools();
     for (const t of tools) {
-      // the product name `mcp-khal` is fine; the khal program is not mentioned any more
+      // the product name `mcp-vdir` is fine; the khal program is not mentioned any more
       expect(t.description ?? "").not.toMatch(/(?<![\w-])khal(?![\w-])/i);
       expect(JSON.stringify(t.inputSchema)).not.toMatch(/(?<![\w-])khal(?![\w-])/i);
     }

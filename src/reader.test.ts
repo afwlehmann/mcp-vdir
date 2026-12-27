@@ -21,7 +21,7 @@ const ics = (...uids: (string | undefined)[]): string =>
 
 let dir: string;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "mcp-khal-reader-"));
+  dir = await mkdtemp(join(tmpdir(), "mcp-vdir-reader-"));
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });

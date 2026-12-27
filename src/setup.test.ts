@@ -389,7 +389,7 @@ describe("runSetup", () => {
   afterEach(() => removeDir(dir));
 
   const input = (config: string) => ({
-    env: { MCP_KHAL_CONFIG: config, PATH: process.env.PATH },
+    env: { MCP_VDIR_CONFIG: config, PATH: process.env.PATH },
     home: dir,
     timezone: "Europe/Berlin",
   });

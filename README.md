@@ -1,8 +1,10 @@
-# mcp-khal
+# mcp-vdir
 
 An MCP server that lets an assistant read, create and change events in your local iCalendar (`.ics`) calendars, stored as a [vdir](https://vdirsyncer.pimutils.org/en/stable/vdir.html) (one `.ics` file per event in a directory, as [vdirsyncer](https://github.com/pimutils/vdirsyncer) keeps them). The server parses and writes the files itself: it needs no khal and no Python, only Node.
 
-The name is historical: version 2.x ran the `khal` command line tool. See the [changelog](CHANGELOG.md).
+Files are read and written as iCalendar ([RFC 5545](https://www.rfc-editor.org/rfc/rfc5545)), with invitations and replies following iTIP/iMIP ([RFC 5546](https://www.rfc-editor.org/rfc/rfc5546)) and the storage rules of CalDAV ([RFC 4791](https://www.rfc-editor.org/rfc/rfc4791)) and vdir. Every requirement is tracked in the [conformance report](docs/conformance.md).
+
+Formerly called `mcp-khal`: version 2.x ran the `khal` command line tool, and versions up to 3.x kept the name after dropping it. See the [changelog](CHANGELOG.md).
 
 ## Tools
 
@@ -113,7 +115,7 @@ npm install && npm run build
 ```
 MCP client config:
 ```json
-{ "mcpServers": { "calendar": { "command": "node", "args": ["/path/to/mcp-khal/dist/cli.js"] } } }
+{ "mcpServers": { "calendar": { "command": "node", "args": ["/path/to/mcp-vdir/dist/cli.js"] } } }
 ```
 
 ### Setup (not a tool)
@@ -125,7 +127,7 @@ Asks for your email address on each configured calendar (saved as that calendar'
 ### Configuration
 The server reads its environment and one JSON config file once, at startup. Nothing is re-read while it runs, so restart it after changing either.
 
-The config file is `$MCP_KHAL_CONFIG`, else `$XDG_CONFIG_HOME/mcp-khal.json`, else `~/.config/mcp-khal.json`. A missing file means no calendars. The file needs at least one calendar with a `path`; `defaultCalendar` is required with several:
+The config file is `$MCP_VDIR_CONFIG`, else `$XDG_CONFIG_HOME/mcp-vdir.json`, else `~/.config/mcp-vdir.json`. A missing file means no calendars. The file needs at least one calendar with a `path`; `defaultCalendar` is required with several:
 
 ```json
 {
@@ -138,7 +140,7 @@ The config file is `$MCP_KHAL_CONFIG`, else `$XDG_CONFIG_HOME/mcp-khal.json`, el
 }
 ```
 
-A ready-to-copy version is installed with the package at `share/doc/mcp-khal/examples/mcp-khal.json` (in the Nix package, in the npm tarball as `examples/mcp-khal.json`, and in the repository as [`examples/mcp-khal.json`](examples/mcp-khal.json)). A test parses it, so it always matches what the server accepts.
+A ready-to-copy version is installed with the package at `share/doc/mcp-vdir/examples/mcp-vdir.json` (in the Nix package, in the npm tarball as `examples/mcp-vdir.json`, and in the repository as [`examples/mcp-vdir.json`](examples/mcp-vdir.json)). A test parses it, so it always matches what the server accepts.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -150,29 +152,29 @@ Each entry of `calendars` has one required and two optional fields and nothing e
 | Field | Meaning |
 |---|---|
 | `path` | Required. Absolute path of the calendar's vdir: the directory of its `.ics` files (with vdirsyncer, the `path` of its `filesystem` storage). Not recursive: only the files directly in it are read. Different for every calendar. Checked at startup: a readable directory; the server refuses to start otherwise and lists every affected directory. A directory that is not writable is fine: the reading tools work and the tools that write fail with a message. |
-| `email` | Your address on this calendar: the organizer of invites created there, and who answers invitations. Written by `mcp-khal setup`. |
+| `email` | Your address on this calendar: the organizer of invites created there, and who answers invitations. Written by `mcp-vdir setup`. |
 | `alarm` | Reminder for new events on this calendar; `none` or unset means no reminder. |
 
 Reminders are `<n>m`, `<n>h` or `<n>d` (n from 0 to 9999; lowercase unit, no spaces inside) or `none`. They are validated when the config is read (see [Validation at startup](#validation-at-startup)), and an invalid value stops the server at startup naming the key and the value. These are rejected: `15` (no unit), `-5m` (negative), `1w`, `1.5d`, `5 m`, `5M`, `None`, `1d2h`, an empty string and anything that is not a string.
 
 #### Environment variables
-Every setting of the config file can also be set, or overridden, by an environment variable. The names follow one rule: `MCP_KHAL_`, then the key path in capitals, every part joined by a single `_`.
+Every setting of the config file can also be set, or overridden, by an environment variable. The names follow one rule: `MCP_VDIR_`, then the key path in capitals, every part joined by a single `_`.
 
 | Config key | Environment variable |
 |---|---|
-| `defaultCalendar` | `MCP_KHAL_DEFAULT_CALENDAR` |
-| `calendars.<name>.path` | `MCP_KHAL_CALENDARS_<NAME>_PATH` |
-| `calendars.<name>.email` | `MCP_KHAL_CALENDARS_<NAME>_EMAIL` |
-| `calendars.<name>.alarm` | `MCP_KHAL_CALENDARS_<NAME>_ALARM` |
+| `defaultCalendar` | `MCP_VDIR_DEFAULT_CALENDAR` |
+| `calendars.<name>.path` | `MCP_VDIR_CALENDARS_<NAME>_PATH` |
+| `calendars.<name>.email` | `MCP_VDIR_CALENDARS_<NAME>_EMAIL` |
+| `calendars.<name>.alarm` | `MCP_VDIR_CALENDARS_<NAME>_ALARM` |
 
-`<NAME>` is the calendar name in capitals, with every run of characters other than `A–Z` and `0–9` turned into one `_` (`work-1` becomes `WORK_1`). A calendar is found by that form, so `MCP_KHAL_CALENDARS_WORK_1_ALARM=15m` sets the reminder of the calendar `work-1` of the file. The calendar settings are a fixed set (`path`, `email`, `alarm`), so the setting is always the last part and the calendar everything between: an underscore inside a name is not ambiguous. A variable beats the file; an empty or blank variable counts as unset. A calendar that is only in the environment is named by its `<NAME>` in lower case (`MCP_KHAL_CALENDARS_PRIVATE_PATH` creates the calendar `private`), and it needs its `_PATH`, so the whole configuration can come from the environment and the file can be absent.
+`<NAME>` is the calendar name in capitals, with every run of characters other than `A–Z` and `0–9` turned into one `_` (`work-1` becomes `WORK_1`). A calendar is found by that form, so `MCP_VDIR_CALENDARS_WORK_1_ALARM=15m` sets the reminder of the calendar `work-1` of the file. The calendar settings are a fixed set (`path`, `email`, `alarm`), so the setting is always the last part and the calendar everything between: an underscore inside a name is not ambiguous. A variable beats the file; an empty or blank variable counts as unset. A calendar that is only in the environment is named by its `<NAME>` in lower case (`MCP_VDIR_CALENDARS_PRIVATE_PATH` creates the calendar `private`), and it needs its `_PATH`, so the whole configuration can come from the environment and the file can be absent.
 
-A variable that starts with `MCP_KHAL_CALENDARS_` but is not one of these settings (`MCP_KHAL_CALENDARS_WORK_COLOR`, a lower-case name, a doubled underscore) stops the server at startup, as does a name two calendars of the file share (`a-b` and `a b`), because it could not be told apart. A wrong value is reported with the name of the variable, not of the file key. Two further variables do not set config values:
+A variable that starts with `MCP_VDIR_CALENDARS_` but is not one of these settings (`MCP_VDIR_CALENDARS_WORK_COLOR`, a lower-case name, a doubled underscore) stops the server at startup, as does a name two calendars of the file share (`a-b` and `a b`), because it could not be told apart. A wrong value is reported with the name of the variable, not of the file key. Two further variables do not set config values:
 
 | Environment variable | Meaning |
 |---|---|
-| `MCP_KHAL_CONFIG` | Path of the config file (absolute). |
-| `XDG_CONFIG_HOME` | Base directory of the config file when `MCP_KHAL_CONFIG` is unset (absolute). |
+| `MCP_VDIR_CONFIG` | Path of the config file (absolute). |
+| `XDG_CONFIG_HOME` | Base directory of the config file when `MCP_VDIR_CONFIG` is unset (absolute). |
 | `TZ` | The server's [time zone](#time-zones), an IANA name. Set it in containers. |
 
 At startup the server logs its effective configuration as one line on stderr (stdout carries the MCP protocol): the config file path, the host time zone, the reminders and the calendar names. Addresses are masked (`m***@work.com`), values of secret-looking keys (`token`, `password`, `secret`, `api key`, …) and credentials inside URLs are redacted, and the process environment is never logged.
@@ -181,7 +183,7 @@ At startup the server logs its effective configuration as one line on stderr (st
 The server checks its configuration when it starts and refuses to start (exit code 1, message on stderr) if anything is wrong, instead of failing later on every call. Nothing is guessed. It reports every problem at once; for example:
 
 ```
-mcp-khal cannot start: InvalidInput: 3 problems:
+mcp-vdir cannot start: InvalidInput: 3 problems:
 - defaultCalendar must be a calendar name (a string), got 42
 - calendars.work.email is not a valid email address, got "nope"
 - calendars.school.path must be an absolute path without control characters (no '~', no relative path), got "school"
@@ -191,7 +193,7 @@ All strings from the environment and the config file are trimmed before they are
 
 First, the values themselves:
 - **JSON and keys:** the file must be valid JSON with only the keys above, and every calendar object only `path`, `email` and `alarm`; a typo such as `emial` is an error, not silently ignored.
-- **`MCP_KHAL_CONFIG` and `XDG_CONFIG_HOME`:** absolute paths.
+- **`MCP_VDIR_CONFIG` and `XDG_CONFIG_HOME`:** absolute paths.
 - **Calendar names** (the keys of `calendars` and `defaultCalendar`): not empty, no control characters, and unique after trimming.
 - **Addresses** must look like email addresses, **reminders** like the section above, and a calendar **`path`** must be present, absolute (no `~`, no relative path, no control characters) and different for every calendar.
 - **The host time zone** must be a known IANA zone.
@@ -199,9 +201,9 @@ First, the values themselves:
 Then the values against the machine:
 - `defaultCalendar` is one of the configured calendars, and is set when there are several (with exactly one it is filled in),
 - every calendar `path` is a directory that can be read (one that cannot be written only makes the writing tools fail),
-- a config file named explicitly by `MCP_KHAL_CONFIG` exists (the default location may be missing: that means no calendars).
+- a config file named explicitly by `MCP_VDIR_CONFIG` exists (the default location may be missing: that means no calendars).
 
-`mcp-khal setup` applies the first group but not the machine checks, so it can still be used to repair a configuration whose directories are gone.
+`mcp-vdir setup` applies the first group but not the machine checks, so it can still be used to repair a configuration whose directories are gone.
 
 ## Standards conformance
 

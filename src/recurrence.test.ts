@@ -29,7 +29,7 @@ describe("buildIcs", () => {
     expect(lines(ics)).toEqual([
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//mcp-khal//EN",
+      "PRODID:-//mcp-vdir//EN",
       "BEGIN:VEVENT",
       "UID:uid-1@test",
       "DTSTAMP:20261102T100000Z",

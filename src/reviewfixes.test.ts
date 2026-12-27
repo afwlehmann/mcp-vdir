@@ -71,7 +71,7 @@ describe("setProp placement", () => {
 
 describe("writeEvent through a symlink", () => {
   it("updates the target and keeps the link", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "mcp-khal-link-"));
+    const dir = await mkdtemp(join(tmpdir(), "mcp-vdir-link-"));
     try {
       const real = join(dir, "real.ics");
       const link = join(dir, "link.ics");
@@ -139,7 +139,7 @@ describe("writing into a calendar directory that is not writable", () => {
   ];
 
   it.skipIf(isRoot)("fails with a message that names the directory", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "mcp-khal-ro-"));
+    const dir = await mkdtemp(join(tmpdir(), "mcp-vdir-ro-"));
     await chmod(dir, 0o555);
     try {
       const created = await runFail(createEvent(join(dir, "u.ics"), lines));

@@ -80,7 +80,7 @@ describe("newEvent", () => {
       await runOk(newEvent(settings(), plain, UID, NOW));
       const ics = await written();
       expect(ics).toMatch(
-        /^BEGIN:VCALENDAR\r\nVERSION:2\.0\r\nPRODID:-\/\/mcp-khal\/\/EN\r\nBEGIN:VTIMEZONE\r\nTZID:Europe\/Berlin\r\n/,
+        /^BEGIN:VCALENDAR\r\nVERSION:2\.0\r\nPRODID:-\/\/mcp-vdir\/\/EN\r\nBEGIN:VTIMEZONE\r\nTZID:Europe\/Berlin\r\n/,
       );
       expect(ics).toMatch(/\r\nUID:fixed-uid\r\n/);
       expect(ics).toMatch(/\r\nDTSTAMP:20261102T100000Z\r\n/);

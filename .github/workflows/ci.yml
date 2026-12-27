@@ -41,7 +41,7 @@ jobs:
       - name: Smoke test the built binary
         run: |
           rc=0
-          ./result/bin/mcp-khal --bogus || rc=$?
+          ./result/bin/mcp-vdir --bogus || rc=$?
           test "$rc" -eq 2
 
   # npm build, typecheck and tests, in the dev shell like everything else.

@@ -83,21 +83,21 @@ const envValue = (env: Env, name: string): string | undefined => {
 
 // ---------- environment overrides ----------
 // Every property of the config file can be set (or overridden) by an environment variable. The
-// schema is one rule: the prefix `MCP_KHAL_`, then the key path in SCREAMING_SNAKE_CASE, every
+// schema is one rule: the prefix `MCP_VDIR_`, then the key path in SCREAMING_SNAKE_CASE, every
 // part joined by a single `_`:
-//   defaultCalendar             -> MCP_KHAL_DEFAULT_CALENDAR
-//   calendars.<name>.path       -> MCP_KHAL_CALENDARS_<NAME>_PATH
-//   calendars.<name>.email      -> MCP_KHAL_CALENDARS_<NAME>_EMAIL
-//   calendars.<name>.alarm      -> MCP_KHAL_CALENDARS_<NAME>_ALARM
+//   defaultCalendar             -> MCP_VDIR_DEFAULT_CALENDAR
+//   calendars.<name>.path       -> MCP_VDIR_CALENDARS_<NAME>_PATH
+//   calendars.<name>.email      -> MCP_VDIR_CALENDARS_<NAME>_EMAIL
+//   calendars.<name>.alarm      -> MCP_VDIR_CALENDARS_<NAME>_ALARM
 // <NAME> is the calendar name in capitals with every run of characters other than A-Z and 0-9
 // turned into a single `_` (work-1 -> WORK_1). Because the shape of the config is fixed (the
 // settings of a calendar are the closed set path, email, alarm), the setting is always the last
 // part and the calendar everything between, so a `_` inside a name is not ambiguous. The location
-// of the config file itself is MCP_KHAL_CONFIG. Other MCP_KHAL_ variables (MCP_KHAL_BIN of an
+// of the config file itself is MCP_VDIR_CONFIG. Other MCP_VDIR_ variables (MCP_VDIR_BIN of an
 // earlier version, say) are left alone: only the CALENDARS_ family is checked for typos. An empty variable counts as unset; a variable
 // beats the file.
 
-export const ENV_PREFIX = "MCP_KHAL_";
+export const ENV_PREFIX = "MCP_VDIR_";
 export const ENV_DEFAULT_CALENDAR = `${ENV_PREFIX}DEFAULT_CALENDAR`;
 const ENV_CALENDARS = `${ENV_PREFIX}CALENDARS_`;
 const CALENDAR_FIELDS = ["path", "email", "alarm"] as const;
@@ -119,7 +119,7 @@ type Source = (path: string) => string;
 
 /**
  * Lays the environment over the raw config: returns the new raw object and, for every path a
- * variable set, the name of that variable. Variables under `MCP_KHAL_CALENDARS_` that are no setting (a typo)
+ * variable set, the name of that variable. Variables under `MCP_VDIR_CALENDARS_` that are no setting (a typo)
  * and calendar names that cannot be told apart by their variable name are problems.
  */
 const overlayEnv = (
@@ -174,28 +174,28 @@ const overlayEnv = (
   return { raw: out, at: (path: string): string => sources.get(path) ?? path, problems };
 };
 
-export type ConfigSource = "MCP_KHAL_CONFIG" | "XDG_CONFIG_HOME" | "default";
+export type ConfigSource = "MCP_VDIR_CONFIG" | "XDG_CONFIG_HOME" | "default";
 
 /**
- * Where the config file is: `$MCP_KHAL_CONFIG`, else `$XDG_CONFIG_HOME/mcp-khal.json`, else
- * `~/.config/mcp-khal.json`. Set variables must be absolute paths, because a relative path would
+ * Where the config file is: `$MCP_VDIR_CONFIG`, else `$XDG_CONFIG_HOME/mcp-vdir.json`, else
+ * `~/.config/mcp-vdir.json`. Set variables must be absolute paths, because a relative path would
  * silently depend on the working directory of the MCP client.
  */
 export const configLocation = (
   env: Env,
   home: string,
 ): Validated<{ readonly path: string; readonly source: ConfigSource }> => {
-  const explicit = envValue(env, "MCP_KHAL_CONFIG");
+  const explicit = envValue(env, "MCP_VDIR_CONFIG");
   if (explicit !== undefined)
     return isAbsolute(explicit)
-      ? valid({ path: explicit, source: "MCP_KHAL_CONFIG" })
-      : problem(`MCP_KHAL_CONFIG must be an absolute path, got ${JSON.stringify(explicit)}`);
+      ? valid({ path: explicit, source: "MCP_VDIR_CONFIG" })
+      : problem(`MCP_VDIR_CONFIG must be an absolute path, got ${JSON.stringify(explicit)}`);
   const xdg = envValue(env, "XDG_CONFIG_HOME");
   if (xdg !== undefined)
     return isAbsolute(xdg)
-      ? valid({ path: join(xdg, "mcp-khal.json"), source: "XDG_CONFIG_HOME" })
+      ? valid({ path: join(xdg, "mcp-vdir.json"), source: "XDG_CONFIG_HOME" })
       : problem(`XDG_CONFIG_HOME must be an absolute path, got ${JSON.stringify(xdg)}`);
-  return valid({ path: join(home, ".config", "mcp-khal.json"), source: "default" });
+  return valid({ path: join(home, ".config", "mcp-vdir.json"), source: "default" });
 };
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -414,7 +414,7 @@ export const parseConfigWithEnv = (json: string | undefined, env: Env): Validate
     },
   );
 
-/** The file alone, without the environment: what `mcp-khal setup` reads and writes back. */
+/** The file alone, without the environment: what `mcp-vdir setup` reads and writes back. */
 export const parseConfigValidated = (json: string): Validated<Config> => parseConfigWithEnv(json, {});
 
 export const parseConfig = (json: string): Result.Result<Config, InvalidInput> =>
@@ -514,7 +514,7 @@ export const resolveAddress = (
   if (configured !== undefined) return Result.succeed(configured);
   return isEmail(name)
     ? Result.succeed(name)
-    : invalid(`no address known for calendar '${name}'; run \`mcp-khal setup\` or pass one explicitly`);
+    : invalid(`no address known for calendar '${name}'; run \`mcp-vdir setup\` or pass one explicitly`);
 };
 
 // ---------- effects (the path is always passed in) ----------

@@ -2158,7 +2158,7 @@
     "matrixRef": "new",
     "test": "Not applicable: this server never creates delegations.",
     "status": "n/a",
-    "reason": "mcp-khal has no delegation workflow (respond_to_event only changes PARTSTAT of the user's own ATTENDEE line)."
+    "reason": "mcp-vdir has no delegation workflow (respond_to_event only changes PARTSTAT of the user's own ATTENDEE line)."
   },
   {
     "id": "RFC5545:3.8.4.3:organizer-params-preserved",
@@ -2442,7 +2442,7 @@
     "matrixRef": "new",
     "test": "Not implemented: alarms come from the user's own calendar files and are shown as stored.",
     "status": "deferred",
-    "reason": "The RFC only gives this as a note; mcp-khal reads only the user's own calendar directories, so no import path from untrusted sources exists."
+    "reason": "The RFC only gives this as a note; mcp-vdir reads only the user's own calendar directories, so no import path from untrusted sources exists."
   },
   {
     "id": "RFC5545:3.6.5:vtimezone-tzid-and-observance-required",

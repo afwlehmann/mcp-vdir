@@ -65,12 +65,12 @@ const start = async (
   config: string,
   extraEnv: Record<string, string> = {},
 ): Promise<Running> => {
-  const client = new Client({ name: "mcp-khal-test", version: "0.0.0" });
+  const client = new Client({ name: "mcp-vdir-test", version: "0.0.0" });
   let serverLog = "";
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [CLI],
-    env: envIn(box, { MCP_KHAL_CONFIG: config, ...extraEnv }),
+    env: envIn(box, { MCP_VDIR_CONFIG: config, ...extraEnv }),
     stderr: "pipe",
   });
   transport.stderr?.on("data", (chunk: Buffer) => {
@@ -319,7 +319,7 @@ describe("the server process logs its configuration at startup", () => {
     const config = await writeConfig(box, { calendars: { work: { path: work, email: "me@work.com" } } });
     const server = await start(box, config, { API_TOKEN: "t0ps3cret" });
     try {
-      await vi.waitFor(() => expect(server.log()).toMatch(/mcp-khal starting with configuration/));
+      await vi.waitFor(() => expect(server.log()).toMatch(/mcp-vdir starting with configuration/));
       expect(server.log()).toContain(`"configPath":${JSON.stringify(config)}`);
       expect(server.log()).toContain(`"path":${JSON.stringify(work)}`);
       expect(server.log()).toContain("m***@work.com");
@@ -330,24 +330,27 @@ describe("the server process logs its configuration at startup", () => {
     }
   });
 
-  it("does not read any variable of earlier versions, so MCP_KHAL_BIN changes nothing", async () => {
+  it("does not read any variable of earlier versions (MCP_KHAL_*), so they change nothing", async () => {
     const work = await box.vdir("work");
     const config = await writeConfig(box, { calendars: { work: { path: work } } });
-    const server = await start(box, config, { MCP_KHAL_BIN: "/old/khal" });
+    const server = await start(box, config, {
+      MCP_KHAL_BIN: "/old/khal",
+      MCP_KHAL_CALENDARS_WORK_PATH: "/does/not/exist",
+    });
     try {
       expect((await server.call("list_calendars")).text).toBe("work");
-      expect(server.log()).not.toContain("MCP_KHAL_BIN");
+      expect(server.log()).not.toContain("MCP_KHAL");
     } finally {
       await server.close();
     }
   });
 
-  it("finds the config file through XDG_CONFIG_HOME when MCP_KHAL_CONFIG is not set", async () => {
+  it("finds the config file through XDG_CONFIG_HOME when MCP_VDIR_CONFIG is not set", async () => {
     const work = await box.vdir("work");
     const xdg = join(box.dir, "xdg-config");
     await mkdir(xdg, { recursive: true });
-    await writeFile(join(xdg, "mcp-khal.json"), JSON.stringify({ calendars: { work: { path: work } } }));
-    const client = new Client({ name: "mcp-khal-test", version: "0.0.0" });
+    await writeFile(join(xdg, "mcp-vdir.json"), JSON.stringify({ calendars: { work: { path: work } } }));
+    const client = new Client({ name: "mcp-vdir-test", version: "0.0.0" });
     try {
       await client.connect(
         new StdioClientTransport({ command: process.execPath, args: [CLI], env: envIn(box) }),
@@ -375,7 +378,7 @@ describe("cli", () => {
   });
 
   it("setup refuses to run without a terminal", async () => {
-    const r = await run(["setup"], envIn(box, { MCP_KHAL_CONFIG: join(box.dir, "none.json") }));
+    const r = await run(["setup"], envIn(box, { MCP_VDIR_CONFIG: join(box.dir, "none.json") }));
     expect(r.code).toBe(1);
     expect(r.stderr).toMatch(/InvalidInput: setup needs an interactive terminal/);
   });
@@ -396,14 +399,14 @@ describe("the server checks its configuration at startup and refuses to start", 
   /** Starts the server on a config file with this content and returns what it did. */
   const startWith = async (name: string, config: object | string, extraEnv: Record<string, string> = {}) => {
     const path = await writeConfig(box, config, name);
-    return run([], envIn(box, { MCP_KHAL_CONFIG: path, ...extraEnv }));
+    return run([], envIn(box, { MCP_VDIR_CONFIG: path, ...extraEnv }));
   };
 
   it("on an invalid reminder, naming the key", async () => {
     const r = await startWith("bad-alarm.json", { calendars: { work: { path: work, alarm: "in an hour" } } });
     expect(r.code).toBe(1);
     expect(r.stderr).toMatch(
-      /mcp-khal cannot start: InvalidInput: calendars\.work\.alarm must be a reminder like 30m, 2h or 1d/,
+      /mcp-vdir cannot start: InvalidInput: calendars\.work\.alarm must be a reminder like 30m, 2h or 1d/,
     );
   });
 
@@ -430,7 +433,7 @@ describe("the server checks its configuration at startup and refuses to start", 
     const r = await startWith("missing-dir.json", { calendars: { work: { path: missing } } });
     expect(r.code).toBe(1);
     expect(r.stderr).toContain(
-      `mcp-khal cannot start: InvalidInput: calendars.work.path ${missing} is not a directory that can be read`,
+      `mcp-vdir cannot start: InvalidInput: calendars.work.path ${missing} is not a directory that can be read`,
     );
   });
 
@@ -463,7 +466,7 @@ describe("the server checks its configuration at startup and refuses to start", 
     });
     expect(r.code).toBe(1);
     expect(r.stderr).toContain(
-      'several calendars are configured (home, work): set "defaultCalendar" (or MCP_KHAL_DEFAULT_CALENDAR) to the one new events go to when a call names no calendar',
+      'several calendars are configured (home, work): set "defaultCalendar" (or MCP_VDIR_DEFAULT_CALENDAR) to the one new events go to when a call names no calendar',
     );
   });
 
@@ -476,22 +479,22 @@ describe("the server checks its configuration at startup and refuses to start", 
     expect(r.stderr).toContain("defaultCalendar 'wrok' is not one of the configured calendars (home, work)");
   });
 
-  it("when MCP_KHAL_CONFIG names a file that does not exist", async () => {
-    const r = await run([], envIn(box, { MCP_KHAL_CONFIG: join(box.dir, "missing.json") }));
+  it("when MCP_VDIR_CONFIG names a file that does not exist", async () => {
+    const r = await run([], envIn(box, { MCP_VDIR_CONFIG: join(box.dir, "missing.json") }));
     expect(r.code).toBe(1);
-    expect(r.stderr).toMatch(/MCP_KHAL_CONFIG points to .*missing\.json, which does not exist/);
+    expect(r.stderr).toMatch(/MCP_VDIR_CONFIG points to .*missing\.json, which does not exist/);
   });
 
-  it("when MCP_KHAL_CONFIG is a relative path", async () => {
-    const r = await run([], envIn(box, { MCP_KHAL_CONFIG: "cfg.json" }));
+  it("when MCP_VDIR_CONFIG is a relative path", async () => {
+    const r = await run([], envIn(box, { MCP_VDIR_CONFIG: "cfg.json" }));
     expect(r.code).toBe(1);
-    expect(r.stderr).toContain("MCP_KHAL_CONFIG must be an absolute path");
+    expect(r.stderr).toContain("MCP_VDIR_CONFIG must be an absolute path");
   });
 
   it("when the config is not valid JSON, saying why", async () => {
     const r = await startWith("corrupt.json", "{ not json");
     expect(r.code).toBe(1);
-    expect(r.stderr).toMatch(/mcp-khal cannot start: InvalidInput: config is not valid JSON/);
+    expect(r.stderr).toMatch(/mcp-vdir cannot start: InvalidInput: config is not valid JSON/);
   });
 
   it("explaining where the retired calendarEmails and calendarAlarms keys went", async () => {
@@ -511,7 +514,7 @@ describe("the server checks its configuration at startup and refuses to start", 
       calendars: { work: { path: "relative", email: "nope" }, home: { alarm: "soon" } },
     });
     expect(r.code).toBe(1);
-    expect(r.stderr).toMatch(/mcp-khal cannot start: InvalidInput: 5 problems:/);
+    expect(r.stderr).toMatch(/mcp-vdir cannot start: InvalidInput: 5 problems:/);
     for (const part of [
       "defaultCalendar must be a calendar name",
       "calendars.work.path must be an absolute path",

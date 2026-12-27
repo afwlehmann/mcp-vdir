@@ -351,7 +351,7 @@ export const buildIcs = (
     const lines = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//mcp-khal//EN",
+      "PRODID:-//mcp-vdir//EN",
       ...(tz?.lines ?? []),
       "BEGIN:VEVENT",
       `UID:${uid}`,

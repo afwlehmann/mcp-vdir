@@ -29,7 +29,7 @@ describe("calendar path", () => {
 
   it("is required: a calendar without one is rejected", () => {
     expect(failure(parseConfig(cfg({ work: {} }))).message).toMatch(
-      /^calendars\.work\.path is required \(or MCP_KHAL_CALENDARS_WORK_PATH\): the absolute path of the directory of the calendar's \.ics files/,
+      /^calendars\.work\.path is required \(or MCP_VDIR_CALENDARS_WORK_PATH\): the absolute path of the directory of the calendar's \.ics files/,
     );
     expect(failure(parseConfig(cfg({ work: { email: "me@work.com", alarm: "1d" } }))).message).toContain(
       "calendars.work.path is required",
@@ -68,33 +68,33 @@ describe("isEmail", () => {
 });
 
 describe("configLocation", () => {
-  it("prefers MCP_KHAL_CONFIG, then XDG_CONFIG_HOME, then ~/.config", () => {
+  it("prefers MCP_VDIR_CONFIG, then XDG_CONFIG_HOME, then ~/.config", () => {
     expect(
-      unwrap(configLocation({ MCP_KHAL_CONFIG: "/x.json", XDG_CONFIG_HOME: "/xdg" }, "/home/u")),
+      unwrap(configLocation({ MCP_VDIR_CONFIG: "/x.json", XDG_CONFIG_HOME: "/xdg" }, "/home/u")),
     ).toEqual({
       path: "/x.json",
-      source: "MCP_KHAL_CONFIG",
+      source: "MCP_VDIR_CONFIG",
     });
     expect(unwrap(configLocation({ XDG_CONFIG_HOME: "/xdg" }, "/home/u"))).toEqual({
-      path: "/xdg/mcp-khal.json",
+      path: "/xdg/mcp-vdir.json",
       source: "XDG_CONFIG_HOME",
     });
     expect(unwrap(configLocation({}, "/home/u"))).toEqual({
-      path: "/home/u/.config/mcp-khal.json",
+      path: "/home/u/.config/mcp-vdir.json",
       source: "default",
     });
   });
 
   it("trims the variables and treats empty or blank ones as unset", () => {
-    expect(unwrap(configLocation({ MCP_KHAL_CONFIG: "  /x.json \n" }, "/h")).path).toBe("/x.json");
-    expect(unwrap(configLocation({ MCP_KHAL_CONFIG: "", XDG_CONFIG_HOME: "  " }, "/h")).source).toBe(
+    expect(unwrap(configLocation({ MCP_VDIR_CONFIG: "  /x.json \n" }, "/h")).path).toBe("/x.json");
+    expect(unwrap(configLocation({ MCP_VDIR_CONFIG: "", XDG_CONFIG_HOME: "  " }, "/h")).source).toBe(
       "default",
     );
   });
 
   it("rejects relative paths, which would depend on the working directory", () => {
-    expect(failure(configLocation({ MCP_KHAL_CONFIG: "cfg.json" }, "/h"))).toEqual([
-      'MCP_KHAL_CONFIG must be an absolute path, got "cfg.json"',
+    expect(failure(configLocation({ MCP_VDIR_CONFIG: "cfg.json" }, "/h"))).toEqual([
+      'MCP_VDIR_CONFIG must be an absolute path, got "cfg.json"',
     ]);
     expect(failure(configLocation({ XDG_CONFIG_HOME: "~/.config" }, "/h"))).toEqual([
       'XDG_CONFIG_HOME must be an absolute path, got "~/.config"',
@@ -338,7 +338,7 @@ describe("defaultCalendar", () => {
 
   it("is required when there are several calendars, and they are named sorted", () => {
     expect(failure(parseConfig(JSON.stringify({ calendars: { ...two, "0": { path: "/0" } } }))).message).toBe(
-      'several calendars are configured (0, a, b): set "defaultCalendar" (or MCP_KHAL_DEFAULT_CALENDAR) to the one new events go to when a call names no calendar',
+      'several calendars are configured (0, a, b): set "defaultCalendar" (or MCP_VDIR_DEFAULT_CALENDAR) to the one new events go to when a call names no calendar',
     );
   });
 
