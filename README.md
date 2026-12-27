@@ -2,7 +2,7 @@
 
 An MCP server that lets an assistant read, create and change events in your local iCalendar (`.ics`) calendars, stored as a [vdir](https://vdirsyncer.pimutils.org/en/stable/vdir.html) (one `.ics` file per event in a directory, as [vdirsyncer](https://github.com/pimutils/vdirsyncer) keeps them). The server parses and writes the files itself: it needs no khal and no Python, only Node.
 
-Files are read and written as iCalendar ([RFC 5545](https://www.rfc-editor.org/rfc/rfc5545)), with invitations and replies following iTIP/iMIP ([RFC 5546](https://www.rfc-editor.org/rfc/rfc5546)) and the storage rules of CalDAV ([RFC 4791](https://www.rfc-editor.org/rfc/rfc4791)) and vdir. Every requirement is tracked in the [conformance report](docs/conformance.md).
+Files are read and written as iCalendar ([RFC 5545](https://www.rfc-editor.org/rfc/rfc5545)), with invitations and replies following iTIP ([RFC 5546](https://www.rfc-editor.org/rfc/rfc5546)) and iMIP addresses ([RFC 6047](https://www.rfc-editor.org/rfc/rfc6047)) and the storage rules of CalDAV ([RFC 4791](https://www.rfc-editor.org/rfc/rfc4791)) and vdir. Every requirement is tracked in the [conformance report](docs/conformance.md).
 
 Formerly called `mcp-khal`: version 2.x ran the `khal` command line tool, and versions up to 3.x kept the name after dropping it. See the [changelog](CHANGELOG.md).
 
