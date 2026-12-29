@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -136,6 +136,7 @@ describe("the server process works on the calendars' folders", () => {
       "list_calendars",
       "list_events",
       "new_event",
+      "refresh_cache",
       "respond_to_event",
       "search_events",
       "update_event",
@@ -360,6 +361,120 @@ describe("the server process logs its configuration at startup", () => {
       expect(textOf(r)).toBe("work");
     } finally {
       await client.close();
+    }
+  });
+});
+
+describe("the server process and the event cache", () => {
+  let box: Sandbox;
+  let work: string;
+  let server: Running;
+
+  /** An event file as another program (or an agent) would write it. */
+  const HAND_WRITTEN = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//hand//EN",
+    "BEGIN:VEVENT",
+    "UID:hand-written",
+    "DTSTAMP:20300101T000000Z",
+    "DTSTART;TZID=Europe/Berlin:20300506T100000",
+    "DTEND;TZID=Europe/Berlin:20300506T110000",
+    "SUMMARY:Written by hand",
+    "END:VEVENT",
+    "END:VCALENDAR",
+    "",
+  ].join("\r\n");
+
+  const listed = async (): Promise<Listed[]> => {
+    const r = await server.call("list_events", { range: "2030-05-06 2030-05-07", calendar: "work" });
+    expect(r.isError, r.text).toBe(false);
+    return eventsOf(r.text);
+  };
+
+  beforeEach(async () => {
+    box = await sandbox();
+    work = await box.vdir("work");
+    server = await start(box, await writeConfig(box, { calendars: { work: { path: work } } }));
+  });
+  afterEach(async () => {
+    await server.close();
+    await box.cleanup();
+  });
+
+  it("refresh_cache without arguments queues every calendar and answers at once, not with an error", async () => {
+    const r = await server.call("refresh_cache", {});
+    expect(r.isError, server.log()).toBe(false);
+    expect(r.text).toMatch(/^Queued: index every configured calendar \(1\) in the background\. /);
+    expect(r.text).toContain("only says that the work is queued, not that it has finished");
+    expect(await listed()).toEqual([]);
+  });
+
+  it("refresh_cache refuses an unknown calendar", async () => {
+    const r = await server.call("refresh_cache", { calendar: "nope" });
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/^InvalidInput:/);
+    expect(r.text).toContain("calendar 'nope' is not configured");
+  });
+
+  it("refresh_cache refuses a calendar name that contains a slash", async () => {
+    const r = await server.call("refresh_cache", { calendar: "work/../home" });
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/^InvalidInput:/);
+    // the directory comes from the configuration, never from the call
+    expect(await listed()).toEqual([]);
+  });
+
+  it("refresh_cache refuses files without a calendar", async () => {
+    const r = await server.call("refresh_cache", { files: ["hand-written.ics"] });
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/^InvalidInput:/);
+    expect(r.text).toContain("files needs calendar");
+  });
+
+  it("after a file was written by hand, refresh_cache with calendar and file name succeeds and list_events shows the event", async () => {
+    expect(await listed()).toEqual([]);
+    await writeFile(join(work, "hand-written.ics"), HAND_WRITTEN);
+
+    const r = await server.call("refresh_cache", { calendar: "work", files: ["hand-written.ics"] });
+    expect(r.isError, r.text).toBe(false);
+    expect(r.text).toMatch(/^Queued: read 1 file of calendar 'work' again in the background\. /);
+
+    await vi.waitFor(async () => expect((await listed()).map((e) => e.uid)).toContain("hand-written"), {
+      timeout: 5000,
+    });
+    expect(await box.read("calendars/work/hand-written.ics")).toBe(HAND_WRITTEN);
+    // the cache of this server lives in the sandbox, was built by the workers, and the log does
+    // not say that it was switched off
+    const db = join(box.dir, "xdg-cache", "mcp-vdir", "cache.sqlite");
+    await vi.waitFor(async () => expect((await stat(db).catch(() => undefined))?.isFile()).toBe(true), {
+      timeout: 5000,
+    });
+    expect(server.log()).not.toMatch(/cache (disabled|not started)/);
+  });
+
+  it("the server starts and list_events works when the cache directory cannot be created, and says so on stderr", async () => {
+    const blocker = join(box.dir, "not-a-directory");
+    await writeFile(blocker, "a regular file where the cache directory should be");
+    const blocked = await start(
+      box,
+      await writeConfig(box, { calendars: { work: { path: work } } }, "cfg-cache.json"),
+      { XDG_CACHE_HOME: blocker },
+    );
+    try {
+      await vi.waitFor(() => expect(blocked.log()).toMatch(/mcp-vdir: cache disabled \(/));
+      expect(blocked.log()).toContain("events are read from the calendar files directly");
+      const r = await blocked.call("list_events", { range: "2030-05-06 2030-05-07", calendar: "work" });
+      expect(r.isError, r.text).toBe(false);
+      expect(eventsOf(r.text)).toEqual([]);
+      await writeFile(join(work, "hand-written.ics"), HAND_WRITTEN);
+      expect(
+        eventsOf((await blocked.call("list_events", { range: "2030-05-06 2030-05-07" })).text).map(
+          (e) => e.uid,
+        ),
+      ).toEqual(["hand-written"]);
+    } finally {
+      await blocked.close();
     }
   });
 });

@@ -1,13 +1,16 @@
 import { Effect, Result } from "effect";
 import { IANAZone } from "luxon";
 import {
+  type CacheSource,
   type Calendars,
   type Config,
   type ConfigSource,
+  cacheLocation,
   configLocation,
   type Env,
   parseConfigWithEnv,
   readConfigText,
+  resolveCacheWorkers,
 } from "./config.js";
 import type { AppError } from "./errors.js";
 import { collect, problem, toInvalidInput, type Validated, valid } from "./validation.js";
@@ -28,6 +31,19 @@ export interface Settings {
   readonly configFound: boolean;
   /** the host's IANA time zone (e.g. `Europe/Berlin`), read once at the edge */
   readonly timezone: string;
+  /** the server's directory in the XDG cache home; the event cache lives here */
+  readonly cacheDir: string;
+  /** the SQLite file of the event cache (derived from the calendars; never a source of truth) */
+  readonly cachePath: string;
+  /** which variable (or the default) decided the cache location */
+  readonly cacheSource: CacheSource;
+  /** how many background threads index the cache (1 to 8) */
+  readonly cacheWorkers: number;
+  /**
+   * Why the cache cannot be used on this machine (set by the preflight, e.g. an unsafe or
+   * unwritable location). The server then reads the calendar files directly; nothing fails.
+   */
+  readonly cacheProblem?: string;
 }
 
 /** What the edge (index.ts, cli.ts) reads from the process and hands over. */
@@ -45,6 +61,8 @@ export const buildSettings = (input: {
   readonly configSource?: ConfigSource;
   readonly configFound?: boolean;
   readonly timezone: string;
+  readonly cache: { readonly dir: string; readonly path: string; readonly source: CacheSource };
+  readonly cacheProblem?: string;
 }): Settings => ({
   ...(input.config.defaultCalendar === undefined ? {} : { defaultCalendar: input.config.defaultCalendar }),
   calendars: input.config.calendars,
@@ -52,6 +70,17 @@ export const buildSettings = (input: {
   configSource: input.configSource ?? "default",
   configFound: input.configFound ?? true,
   timezone: input.timezone,
+  cacheDir: input.cache.dir,
+  cachePath: input.cache.path,
+  cacheSource: input.cache.source,
+  cacheWorkers: resolveCacheWorkers(input.config),
+  ...(input.cacheProblem === undefined ? {} : { cacheProblem: input.cacheProblem }),
+});
+
+/** Pure: the settings as the preflight hands them on when the cache cannot be used. */
+export const withoutCache = (settings: Settings, problem: string): Settings => ({
+  ...settings,
+  cacheProblem: problem,
 });
 
 /** Pure: the host zone must be a known IANA zone name. */
@@ -80,6 +109,7 @@ export const loadSettings = (input: SettingsInput): Effect.Effect<Settings, AppE
     // the file (when there is one) with the environment laid over it
     const checked = collect({
       location,
+      cache: cacheLocation(input.env, input.home),
       timezone: checkTimezone(input.timezone),
       config: parseConfigWithEnv(text, input.env),
     });
@@ -94,6 +124,7 @@ export const loadSettings = (input: SettingsInput): Effect.Effect<Settings, AppE
             configSource: v.location.source,
             configFound: text !== undefined,
             timezone: v.timezone,
+            cache: v.cache,
           }),
         ),
     });

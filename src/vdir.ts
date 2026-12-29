@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import type { BigIntStats } from "node:fs";
 import { link, open, readdir, realpath, rename, rm, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { Effect, Result } from "effect";
@@ -91,24 +92,46 @@ const reasonOf = (u: unknown): string => (u instanceof Error ? u.message : Strin
 export const etagOf = (mtimeNs: bigint, bytes: Uint8Array): string =>
   `${mtimeNs}:${bytes.length}:${createHash("sha256").update(bytes).digest("hex")}`;
 
+/** What `stampOf` reads from a `stat` with `{ bigint: true }`. */
+type Stats = Pick<BigIntStats, "dev" | "ino" | "size" | "mtimeNs" | "ctimeNs">;
+
+/**
+ * What identifies a file's state without reading it: device and inode, size, modification
+ * and change time in nanoseconds. It is taken from the open handle together with the bytes, so
+ * a file that is replaced or rewritten while it is read is told apart from the one that was read.
+ */
+export const stampOf = (s: Stats): string => `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;
+
 export type FileRead =
-  | { readonly kind: "ok"; readonly bytes: Buffer; readonly etag: string }
+  | {
+      readonly kind: "ok";
+      readonly bytes: Buffer;
+      readonly etag: string;
+      /** state of the file the bytes were read from (see `stampOf`) */
+      readonly stamp: string;
+    }
   /** not a regular file (a directory, a socket...) */
   | { readonly kind: "ignored" }
   | { readonly kind: "toobig"; readonly size: number };
 
-/** Reads one file: its bytes and etag from one open handle, never more than MAX_FILE_BYTES. Rejects on I/O errors. */
+/**
+ * Reads one file: its bytes, etag and stamp from one open handle, never more than MAX_FILE_BYTES.
+ * Rejects on I/O errors, and with code `ECHANGED` when the file changed while it was read.
+ */
 export const readIcsFile = async (file: string): Promise<FileRead> => {
   const info = await stat(file); // before open: a FIFO or device is never opened
   if (!info.isFile()) return { kind: "ignored" };
   if (info.size > MAX_FILE_BYTES) return { kind: "toobig", size: info.size };
   const handle = await open(file, "r");
   try {
-    const own = await handle.stat({ bigint: true });
+    const before = await handle.stat({ bigint: true });
     const bytes = await handle.readFile();
-    return bytes.length > MAX_FILE_BYTES
-      ? { kind: "toobig", size: bytes.length }
-      : { kind: "ok", bytes, etag: etagOf(own.mtimeNs, bytes) };
+    if (bytes.length > MAX_FILE_BYTES) return { kind: "toobig", size: bytes.length };
+    const after = await handle.stat({ bigint: true });
+    const changed: Error & { code?: string } = new Error("the file changed while it was read");
+    changed.code = "ECHANGED";
+    if (stampOf(before) !== stampOf(after)) throw changed;
+    return { kind: "ok", bytes, etag: etagOf(before.mtimeNs, bytes), stamp: stampOf(before) };
   } finally {
     await handle.close();
   }

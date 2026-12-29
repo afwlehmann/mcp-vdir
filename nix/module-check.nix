@@ -45,14 +45,20 @@ let
   throws = value: !(builtins.tryEval (builtins.deepSeq value true)).success;
   calendarsOf = extra: (evaluateWith extra).programs.mcp-vdir.calendars;
 
+  workersOf = extra: (evaluateWith extra).programs.mcp-vdir.cacheWorkers;
+  hasKey =
+    key: config: builtins.hasAttr key (builtins.fromJSON (builtins.unsafeDiscardStringContext config));
+
   configOf = config: config.xdg.configFile."mcp-vdir.json".text;
   expectedWith =
     {
       defaultCalendar ? null,
+      cacheWorkers ? null,
       calendars ? { },
     }:
     builtins.toJSON (
       lib.optionalAttrs (defaultCalendar != null) { inherit defaultCalendar; }
+      // lib.optionalAttrs (cacheWorkers != null) { inherit cacheWorkers; }
       // {
         inherit calendars;
       }
@@ -131,6 +137,20 @@ let
     "PT5M"
     "soon"
   ];
+
+  # outside 1 to 8, not a whole number, or not a number at all
+  rejectedCacheWorkers = [
+    0
+    9
+    (-1)
+    1.5
+    "2"
+  ];
+  acceptedCacheWorkers = [
+    1
+    2
+    8
+  ];
 in
 
 assert lib.assertMsg
@@ -144,6 +164,32 @@ assert lib.assertMsg
     }
   )
   "per-calendar settings (path, address and reminder in m, h, d, 0m and none) must be written to mcp-vdir.json";
+assert lib.assertMsg (
+  configOf (evaluateWith {
+    cacheWorkers = 4;
+    defaultCalendar = "work";
+    calendars = acceptedCalendars;
+  }) == expectedWith {
+    cacheWorkers = 4;
+    defaultCalendar = "work";
+    calendars = acceptedCalendars;
+  }
+) "a set cacheWorkers must be written to mcp-vdir.json, next to the calendars";
+assert lib.assertMsg (
+  !hasKey "cacheWorkers" (configOf evaluate)
+) "an unset cacheWorkers must stay out of mcp-vdir.json";
+assert lib.assertMsg (lib.all (
+  v: workersOf { cacheWorkers = v; } == v
+) acceptedCacheWorkers) "cacheWorkers must accept every whole number from 1 to 8";
+assert lib.assertMsg (lib.all
+  (
+    v:
+    throws (workersOf {
+      cacheWorkers = v;
+    })
+  )
+  rejectedCacheWorkers
+) "an invalid cacheWorkers (outside 1 to 8, not a whole number, a string) must be rejected";
 assert lib.assertMsg (
   configOf evaluate == expectedWith { }
 ) "the file is written even without calendars, and has no khal key";
@@ -192,6 +238,9 @@ assert lib.assertMsg (
     builtins.fromJSON (builtins.unsafeDiscardStringContext (configOf evaluate))
   ))
 ) "an unset defaultCalendar must stay out of mcp-vdir.json";
+assert lib.assertMsg (
+  evaluate.programs.mcp-vdir.cacheWorkers == null
+) "the default of cacheWorkers is null (the server then uses 2)";
 assert lib.assertMsg (throws (calendarsOf {
   calendars.work = {
     path = dir "work";

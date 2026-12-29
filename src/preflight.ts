@@ -1,7 +1,8 @@
-import { access, constants, stat } from "node:fs/promises";
+import { access, constants, lstat, stat } from "node:fs/promises";
 import { Effect, Result } from "effect";
+import { cacheLocationProblem } from "./config.js";
 import type { AppError } from "./errors.js";
-import type { Settings } from "./settings.js";
+import { type Settings, withoutCache } from "./settings.js";
 import { collect, collectAll, problem, toInvalidInput, type Validated, valid } from "./validation.js";
 
 /** Runs an effect as a validation: a failure becomes one problem instead of aborting the checks. */
@@ -37,9 +38,85 @@ export const checkVdirs = (settings: Settings): Effect.Effect<Validated<readonly
     (checks) => collectAll(checks),
   );
 
+/** How every cache problem ends: the server works without the cache. */
+const CACHE_OFF = "the cache is switched off, so events are read from the calendar files directly";
+
+/** What the file system says about the cache directory. */
+type CacheDir =
+  | { readonly kind: "missing" }
+  | { readonly kind: "writable" }
+  | { readonly kind: "other"; readonly what: string }
+  | { readonly kind: "not-writable" };
+
+const isENOENT = (e: unknown): boolean => (e as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
+
+/** `lstat` and `access` of the cache directory; nothing is created. */
+const inspectCacheDir = (dir: string): Effect.Effect<CacheDir, AppError> =>
+  Effect.tryPromise({
+    try: async (): Promise<CacheDir> => {
+      const stats = await lstat(dir).catch((e: unknown): undefined => {
+        if (isENOENT(e)) return undefined;
+        throw e;
+      });
+      // the directory is created on first use: a missing one is fine
+      if (stats === undefined) return { kind: "missing" };
+      if (stats.isSymbolicLink()) return { kind: "other", what: "a symbolic link" };
+      if (!stats.isDirectory()) return { kind: "other", what: "not a directory" };
+      const writable = await access(dir, constants.W_OK | constants.X_OK).then(
+        () => true,
+        () => false,
+      );
+      return { kind: writable ? "writable" : "not-writable" };
+    },
+    catch: (u) => u as AppError,
+  });
+
+/**
+ * Whether the event cache can be used on this machine: its location must not be a calendar's
+ * vdir, the directory of the config file, or inside or around either; a directory that exists
+ * must be a real directory (not a symbolic link) the server can write and search. A problem
+ * never stops the server: it only switches the cache off.
+ */
+export const checkCache = (settings: Settings): Effect.Effect<Validated<void>> =>
+  Effect.gen(function* () {
+    const dir = settings.cacheDir;
+    const located = cacheLocationProblem(dir, settings.calendars, settings.configPath);
+    if (located !== undefined) return problem(`${located} (to another absolute directory); ${CACHE_OFF}`);
+
+    return yield* Effect.match(
+      Effect.flatMap(
+        inspectCacheDir(dir),
+        (state): Effect.Effect<Validated<void>, AppError> =>
+          Effect.sync(() => {
+            switch (state.kind) {
+              case "missing":
+              case "writable":
+                return valid(undefined);
+              case "other":
+                return problem(
+                  `the cache directory ${dir} is ${state.what}: the cache needs a real directory of its own; set XDG_CACHE_HOME to another absolute directory; ${CACHE_OFF}`,
+                );
+              case "not-writable":
+                return problem(
+                  `the cache directory ${dir} cannot be written to: the server must be able to create and search files there; make it writable or set XDG_CACHE_HOME to another absolute directory; ${CACHE_OFF}`,
+                );
+            }
+          }),
+      ),
+      {
+        onFailure: (e) =>
+          problem(
+            `the cache directory ${dir} cannot be checked (${e.message}); set XDG_CACHE_HOME to another absolute directory; ${CACHE_OFF}`,
+          ),
+        onSuccess: (v: Validated<void>) => v,
+      },
+    );
+  });
+
 /**
  * Checks at server start that what the configuration says matches the machine. All checks run and
- * all their problems are reported together.
+ * all their problems are reported together. A problem with the cache is not one of them: it only
+ * switches the cache off (`cacheProblem`).
  */
 export const preflight = (settings: Settings): Effect.Effect<Settings, AppError> =>
   Effect.gen(function* () {
@@ -56,9 +133,17 @@ export const preflight = (settings: Settings): Effect.Effect<Settings, AppError>
         : valid(undefined);
 
     const vdirs = yield* checkVdirs(settings);
+    const cache = yield* checkCache(settings);
 
     return yield* Result.match(collect({ configFile, noCalendars, vdirs }), {
       onFailure: (problems) => Effect.fail(toInvalidInput(problems)),
-      onSuccess: () => Effect.succeed(settings),
+      // the cache never stops the server: its first problem switches it off
+      onSuccess: () =>
+        Effect.succeed(
+          Result.match(cache, {
+            onFailure: ([first]) => withoutCache(settings, first),
+            onSuccess: () => settings,
+          }),
+        ),
     });
   });

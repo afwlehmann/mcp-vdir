@@ -12,6 +12,7 @@ describe("examples/mcp-vdir.json", () => {
     const config = unwrap(parseConfig(await example("mcp-vdir.json")));
     expect(config).toEqual({
       defaultCalendar: "work",
+      cacheWorkers: 2,
       calendars: {
         work: { path: "/home/me/.local/share/calendars/work", email: "me@example.com", alarm: "1d" },
         private: { path: "/home/me/.local/share/calendars/private", email: "me@example.org", alarm: "none" },
@@ -23,5 +24,11 @@ describe("examples/mcp-vdir.json", () => {
   it("uses every key the config knows", async () => {
     const keys = Object.keys(JSON.parse(await example("mcp-vdir.json")) as object).sort();
     expect(keys).toEqual([...CONFIG_KEYS].sort());
+  });
+
+  it("lists the keys in the order they are written, and its cacheWorkers is valid", async () => {
+    const raw: unknown = JSON.parse(await example("mcp-vdir.json"));
+    expect(Object.keys(raw as object)).toEqual(CONFIG_KEYS);
+    expect(unwrap(parseConfig(await example("mcp-vdir.json"))).cacheWorkers).toBe(2);
   });
 });

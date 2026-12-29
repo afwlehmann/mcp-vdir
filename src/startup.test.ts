@@ -73,10 +73,12 @@ describe("startupReport", () => {
     },
   });
 
-  it("reports the config path, the time zone, the folders and masked addresses", () => {
+  it("reports the config path, the time zone, the cache, the folders and masked addresses", () => {
     expect(startupReport(settings)).toEqual({
       configPath: "/c.json",
       timezone: "Europe/Berlin",
+      cachePath: settings.cachePath,
+      cacheWorkers: 2,
       defaultCalendar: "work",
       calendars: {
         work: { path: "/cal/work", email: "m***@work.com", alarm: "1d" },
@@ -85,14 +87,25 @@ describe("startupReport", () => {
     });
   });
 
+  it("reports where the cache lives and how many threads index it", () => {
+    const report = startupReport(
+      testSettings({ cachePath: "/xdg-cache/mcp-vdir/cache.sqlite", cacheWorkers: 7 }),
+    );
+    expect(report.cachePath).toBe("/xdg-cache/mcp-vdir/cache.sqlite");
+    expect(report.cacheWorkers).toBe(7);
+  });
+
   it("leaves out the default calendar when there is none", () => {
     const report = startupReport(testSettings({ calendars: { work: { path: "/cal/work" } } }));
     expect("defaultCalendar" in report).toBe(false);
     expect(report.calendars).toEqual({ work: { path: "/cal/work" } });
   });
 
-  it("is a whitelist: only the config path, the zone, the default calendar and the calendars", () => {
-    expect(Object.keys(startupReport(settings)).sort()).toEqual([
+  it("is a whitelist: only the config path, the zone, the cache, the default calendar and the calendars", () => {
+    const off = startupReport({ ...settings, cacheProblem: "why", configSource: "XDG_CONFIG_HOME" });
+    expect(Object.keys(off).sort()).toEqual([
+      "cachePath",
+      "cacheWorkers",
       "calendars",
       "configPath",
       "defaultCalendar",
@@ -102,6 +115,14 @@ describe("startupReport", () => {
 });
 
 describe("startupLine", () => {
+  it("names the cache file and the number of cache workers", () => {
+    const line = startupLine(
+      testSettings({ cachePath: "/xdg-cache/mcp-vdir/cache.sqlite", cacheWorkers: 4 }),
+    );
+    expect(line).toContain(`"cachePath":"/xdg-cache/mcp-vdir/cache.sqlite"`);
+    expect(line).toContain('"cacheWorkers":4');
+  });
+
   it("never contains a full email address", () => {
     const line = startupLine(
       testSettings({ calendars: { work: { path: "/cal/work", email: "me@work.com" } } }),

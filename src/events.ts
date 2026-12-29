@@ -5,7 +5,7 @@ import { InvalidInput } from "./errors.js";
 import { type Instance, occurrencesIn } from "./expand.js";
 import { type Event, events as eventsOf, isMaster, mapEvents, type Prop, param, prop, props } from "./ics.js";
 import { parseRange } from "./range.js";
-import { type RawEvent, readCalendar } from "./reader.js";
+import { type CalendarRead, type RawEvent, readCalendar } from "./reader.js";
 import type { Settings } from "./settings.js";
 import { ianaZone, instantToWall, type Wall, wallFromUtcMs } from "./timezone.js";
 
@@ -326,11 +326,15 @@ export const searchWindow = (now: Date, zone: string): string => {
 
 // ---------- effects ----------
 
+/** How the files of a calendar directory are read: directly, or through the event cache. */
+export type CalendarReader = (dir: string) => Effect.Effect<CalendarRead>;
+
 const collect = (
   settings: Settings,
   calendar: string | undefined,
   range: V<{ readonly from: Date; readonly to: Date }>,
   keep: (r: Ranked) => boolean,
+  read: CalendarReader,
 ): Effect.Effect<EventsResult, InvalidInput> =>
   Effect.gen(function* () {
     const window = yield* Effect.fromResult(range);
@@ -342,7 +346,7 @@ const collect = (
     const perCalendar = yield* Effect.forEach(
       refs,
       (ref) =>
-        Effect.map(readCalendar(ref.path), (read) => {
+        Effect.map(read(ref.path), (read) => {
           const files = read.events.map((e) => renderFile(ref.name, e, fromMs, toMs, settings.timezone));
           return {
             ranked: files.flatMap((f) => f.events).filter(keep),
@@ -364,16 +368,24 @@ export const listEvents = (
   settings: Settings,
   q: ListQuery,
   now: Date,
+  read: CalendarReader = readCalendar,
 ): Effect.Effect<EventsResult, InvalidInput> =>
-  collect(settings, q.calendar, parseRange(q.range ?? "", now, settings.timezone), all);
+  collect(settings, q.calendar, parseRange(q.range ?? "", now, settings.timezone), all, read);
 
 /** Events intersecting the days from `start` up to (excluding) `end`: ISO dates, `today` or `tomorrow`. */
 export const eventsInRange = (
   settings: Settings,
   q: RangeQuery,
   now: Date,
+  read: CalendarReader = readCalendar,
 ): Effect.Effect<EventsResult, InvalidInput> =>
-  collect(settings, q.calendar, parseRange(`${q.start.trim()} ${q.end.trim()}`, now, settings.timezone), all);
+  collect(
+    settings,
+    q.calendar,
+    parseRange(`${q.start.trim()} ${q.end.trim()}`, now, settings.timezone),
+    all,
+    read,
+  );
 
 /**
  * Occurrences whose title, location or description contain the text (no patterns), in the window.
@@ -383,6 +395,7 @@ export const searchEvents = (
   settings: Settings,
   q: SearchQuery,
   now: Date,
+  read: CalendarReader = readCalendar,
 ): Effect.Effect<EventsResult, InvalidInput> =>
   Effect.gen(function* () {
     const query = yield* Effect.fromResult(checkQuery(q.query));
@@ -392,5 +405,6 @@ export const searchEvents = (
       q.calendar,
       parseRange(words, now, settings.timezone),
       (r) => r.hidden !== true && matchesQuery(r.event, query),
+      read,
     );
   });

@@ -2,7 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Interface } from "node:readline/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { interpretPath, loadConfig, serializeConfig } from "./config.js";
+import { interpretPath, loadConfig, parseConfig, serializeConfig } from "./config.js";
 import { InvalidInput } from "./errors.js";
 import {
   configure,
@@ -352,6 +352,45 @@ describe("setup", () => {
     await writeFile(path, before);
     const e = await runFail(setup(testSettings({ configPath: path }), io(scripted([])).io));
     expect(e.message).toContain("unknown config key 'khal'");
+    expect(await readFile(path, "utf8")).toBe(before);
+  });
+
+  it("keeps cacheWorkers of the file and asks nothing for it", async () => {
+    await writeFile(
+      path,
+      serializeConfig({
+        defaultCalendar: "work",
+        cacheWorkers: 4,
+        calendars: { work: { path: "/data/work" }, home: { path: "/data/home" } },
+      }),
+    );
+    // work: folder, address; home: folder, address; no more calendars; default calendar
+    const s = scripted(["", "", "", "", "", "work"]);
+    await runOk(setup(testSettings({ configPath: path }), io(s).io));
+    const saved = await runOk(loadConfig(path));
+    expect(saved).toEqual({
+      defaultCalendar: "work",
+      cacheWorkers: 4,
+      calendars: { work: { path: "/data/work" }, home: { path: "/data/home" } },
+    });
+    expect(s.questions).toHaveLength(6);
+    expect(s.questions.join("\n")).not.toMatch(/[Ww]orkers|cache/);
+    expect(JSON.parse(await readFile(path, "utf8"))).toEqual(saved);
+  });
+
+  it("writes no cacheWorkers when the file has none", async () => {
+    const s = scripted(["work", join(dir, "work"), "me@work.com", ""]);
+    await runOk(setup(testSettings({ configPath: path }), io(s).io));
+    const text = await readFile(path, "utf8");
+    expect("cacheWorkers" in unwrap(parseConfig(text))).toBe(false);
+    expect(text).not.toContain("cacheWorkers");
+  });
+
+  it("refuses a file with an invalid cacheWorkers and leaves it untouched", async () => {
+    const before = '{"cacheWorkers":9,"calendars":{"work":{"path":"/data/work"}}}';
+    await writeFile(path, before);
+    const e = await runFail(setup(testSettings({ configPath: path }), io(scripted([])).io));
+    expect(e.message).toContain("cacheWorkers must be a whole number from 1 to 8, got 9");
     expect(await readFile(path, "utf8")).toBe(before);
   });
 

@@ -39,12 +39,24 @@ export interface Config {
    * that one is meant.
    */
   readonly defaultCalendar?: string;
+  /**
+   * How many background threads index the cache (1 to 8); the default when unset. The value
+   * applies to one server process and is read once at startup.
+   */
+  readonly cacheWorkers?: number;
   readonly calendars: Calendars;
 }
 
 export const defaultConfig: Config = {
   calendars: {},
 };
+
+/** Longest calendar name or uid accepted. */
+export const MAX_NAME = 255;
+
+export const MIN_CACHE_WORKERS = 1;
+export const MAX_CACHE_WORKERS = 8;
+export const DEFAULT_CACHE_WORKERS = 2;
 
 // ---------- pure ----------
 // Every value read from the environment or the config file is trimmed before it is checked, and
@@ -58,9 +70,6 @@ export const isAlarmSetting = (s: string): boolean => s === NO_ALARM || /^\d{1,4
 const ALARM_HINT = "a reminder like 30m, 2h or 1d (minutes, hours, days before the start), or 'none'";
 
 const CONTROL = /[\u0000-\u001f\u007f]/;
-
-/** Longest calendar name or uid accepted. */
-export const MAX_NAME = 255;
 
 /** control characters (C0, DEL, C1) and line/paragraph separators */
 const NAME_CONTROL = /[\p{Cc}\p{Zl}\p{Zp}]/u;
@@ -89,6 +98,7 @@ const envValue = (env: Env, name: string): string | undefined => {
 //   calendars.<name>.path       -> MCP_VDIR_CALENDARS_<NAME>_PATH
 //   calendars.<name>.email      -> MCP_VDIR_CALENDARS_<NAME>_EMAIL
 //   calendars.<name>.alarm      -> MCP_VDIR_CALENDARS_<NAME>_ALARM
+//   cacheWorkers                -> MCP_VDIR_CACHE_WORKERS
 // <NAME> is the calendar name in capitals with every run of characters other than A-Z and 0-9
 // turned into a single `_` (work-1 -> WORK_1). Because the shape of the config is fixed (the
 // settings of a calendar are the closed set path, email, alarm), the setting is always the last
@@ -99,6 +109,7 @@ const envValue = (env: Env, name: string): string | undefined => {
 
 export const ENV_PREFIX = "MCP_VDIR_";
 export const ENV_DEFAULT_CALENDAR = `${ENV_PREFIX}DEFAULT_CALENDAR`;
+export const ENV_CACHE_WORKERS = `${ENV_PREFIX}CACHE_WORKERS`;
 const ENV_CALENDARS = `${ENV_PREFIX}CALENDARS_`;
 const CALENDAR_FIELDS = ["path", "email", "alarm"] as const;
 
@@ -134,6 +145,12 @@ const overlayEnv = (
   if (defaultCalendar !== undefined) {
     out.defaultCalendar = defaultCalendar;
     sources.set("defaultCalendar", ENV_DEFAULT_CALENDAR);
+  }
+
+  const cacheWorkers = envValue(env, ENV_CACHE_WORKERS);
+  if (cacheWorkers !== undefined) {
+    out.cacheWorkers = cacheWorkers;
+    sources.set("cacheWorkers", ENV_CACHE_WORKERS);
   }
 
   const vars = Object.keys(env)
@@ -196,6 +213,65 @@ export const configLocation = (
       ? valid({ path: join(xdg, "mcp-vdir.json"), source: "XDG_CONFIG_HOME" })
       : problem(`XDG_CONFIG_HOME must be an absolute path, got ${JSON.stringify(xdg)}`);
   return valid({ path: join(home, ".config", "mcp-vdir.json"), source: "default" });
+};
+
+/** Where the cache lives: the variable (or the default) that decided it. */
+export type CacheSource = "XDG_CACHE_HOME" | "default";
+
+/**
+ * Where the event cache lives: `$XDG_CACHE_HOME/mcp-vdir/cache.sqlite`, else
+ * `~/.cache/mcp-vdir/cache.sqlite`. Set variables must be absolute, like the config file's
+ * location. `dir` is the server's own directory in the cache home, `path` the database in it.
+ */
+export const cacheLocation = (
+  env: Env,
+  home: string,
+): Validated<{ readonly dir: string; readonly path: string; readonly source: CacheSource }> => {
+  const xdg = envValue(env, "XDG_CACHE_HOME");
+  if (xdg === undefined)
+    return valid({
+      dir: join(home, ".cache", "mcp-vdir"),
+      path: join(home, ".cache", "mcp-vdir", "cache.sqlite"),
+      source: "default",
+    });
+  return isAbsolute(xdg)
+    ? valid({
+        dir: join(xdg, "mcp-vdir"),
+        path: join(xdg, "mcp-vdir", "cache.sqlite"),
+        source: "XDG_CACHE_HOME",
+      })
+    : problem(`XDG_CACHE_HOME must be an absolute path, got ${JSON.stringify(xdg)}`);
+};
+
+/** The number of cache worker threads to start: the configured one, else the default. */
+export const resolveCacheWorkers = (config: Pick<Config, "cacheWorkers">): number =>
+  config.cacheWorkers ?? DEFAULT_CACHE_WORKERS;
+
+/**
+ * Why the cache must not live at `cacheDir`: it cannot be a calendar's vdir, be inside one,
+ * hold one, or be the directory of the config file (or contain it), so that the cache is
+ * never synced as calendar data or mixed up with the configuration. `undefined` when the
+ * location is fine.
+ */
+export const cacheLocationProblem = (
+  cacheDir: string,
+  calendars: Readonly<Record<string, { readonly path: string }>>,
+  configPath: string,
+): string | undefined => {
+  const cache = resolve(cacheDir);
+  const within = (inner: string, outer: string): boolean => inner === outer || inner.startsWith(`${outer}/`);
+  const vdirs = Object.entries(calendars).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  for (const [name, c] of vdirs) {
+    const vdir = resolve(c.path);
+    if (within(cache, vdir))
+      return `the cache directory ${cacheDir} is inside the vdir of calendar '${name}' (${c.path}); move XDG_CACHE_HOME`;
+    if (within(vdir, cache))
+      return `the vdir of calendar '${name}' (${c.path}) is inside the cache directory ${cacheDir}; move XDG_CACHE_HOME`;
+  }
+  const configDir = dirname(resolve(configPath));
+  return within(configDir, cache)
+    ? `the directory of the config file (${configPath}) is inside the cache directory ${cacheDir}; move XDG_CACHE_HOME or MCP_VDIR_CONFIG`
+    : undefined;
 };
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -321,7 +397,7 @@ const RETIRED_KEYS: Readonly<Record<string, string>> = {
 };
 
 /** Every key the config file knows, in the order they are written. */
-export const CONFIG_KEYS: readonly string[] = ["defaultCalendar", "calendars"];
+export const CONFIG_KEYS: readonly string[] = ["defaultCalendar", "cacheWorkers", "calendars"];
 
 const parseDefaultCalendar = (raw: unknown, label: string): Validated<string> =>
   typeof raw === "string"
@@ -367,6 +443,8 @@ const parseRaw = (raw: Record<string, unknown>, at: Source): Validated<Config> =
         raw.defaultCalendar === undefined
           ? valid(undefined)
           : parseDefaultCalendar(raw.defaultCalendar, at("defaultCalendar")),
+      cacheWorkers:
+        raw.cacheWorkers === undefined ? valid(undefined) : parseCacheWorkers(raw.cacheWorkers, at),
       calendars:
         raw.calendars === undefined
           ? valid({} as Calendars)
@@ -375,13 +453,14 @@ const parseRaw = (raw: Record<string, unknown>, at: Source): Validated<Config> =
               checkUniquePaths,
             ),
     }),
-    ({ defaultCalendar, calendars }) => ({ defaultCalendar, calendars }),
+    ({ defaultCalendar, cacheWorkers, calendars }) => ({ defaultCalendar, cacheWorkers, calendars }),
   );
-  return Result.flatMap(parsed, ({ defaultCalendar, calendars }) =>
+  return Result.flatMap(parsed, ({ defaultCalendar, cacheWorkers, calendars }) =>
     Result.map(
       checkDefaultCalendar(calendars, defaultCalendar, at("defaultCalendar")),
       (checked): Config => ({
         ...(checked === undefined ? {} : { defaultCalendar: checked }),
+        ...(cacheWorkers === undefined ? {} : { cacheWorkers }),
         calendars,
       }),
     ),
@@ -414,6 +493,28 @@ export const parseConfigWithEnv = (json: string | undefined, env: Env): Validate
     },
   );
 
+/** The text of an environment variable that is a valid number of cache workers. */
+const cacheWorkersOf = (raw: unknown): number | undefined =>
+  typeof raw === "string" && /^[1-9]$/.test(raw.trim()) ? Number(raw.trim()) : undefined;
+
+const parseCacheWorkers = (raw: unknown, at: Source): Validated<number> => {
+  // the file holds a number; the environment variable is text and is laid over it as such
+  const fromEnv = at("cacheWorkers") !== "cacheWorkers";
+  const n =
+    typeof raw === "number"
+      ? Number.isInteger(raw)
+        ? raw
+        : undefined
+      : fromEnv
+        ? cacheWorkersOf(raw)
+        : undefined;
+  return n !== undefined && n >= MIN_CACHE_WORKERS && n <= MAX_CACHE_WORKERS
+    ? valid(n)
+    : problem(
+        `${at("cacheWorkers")} must be a whole number from ${MIN_CACHE_WORKERS} to ${MAX_CACHE_WORKERS}, got ${JSON.stringify(raw)}`,
+      );
+};
+
 /** The file alone, without the environment: what `mcp-vdir setup` reads and writes back. */
 export const parseConfigValidated = (json: string): Validated<Config> => parseConfigWithEnv(json, {});
 
@@ -425,6 +526,7 @@ export const serializeConfig = (c: Config): string =>
   `${JSON.stringify(
     {
       ...(c.defaultCalendar === undefined ? {} : { defaultCalendar: c.defaultCalendar }),
+      ...(c.cacheWorkers === undefined ? {} : { cacheWorkers: c.cacheWorkers }),
       calendars: c.calendars,
     },
     null,

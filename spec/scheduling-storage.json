@@ -1821,5 +1821,65 @@
     "matrixRef": "K8",
     "test": "new_event with compat single_position_series writes a monthly_weekdays pattern of several positions as one standard monthly_weekday series (own file, own UID, one BYDAY position) per position, each starting on its position's first day on or after start with the same time and zone; an ending of count is refused, and nothing is written when any of the files cannot be created up front.",
     "status": "required"
+  },
+  {
+    "id": "POLICY:cache-derived-fallback",
+    "rfc": "policy",
+    "section": "event cache (list_events, events_in_range, search_events)",
+    "level": "policy",
+    "quote": "",
+    "verified": "paraphrase",
+    "scope": ["parse", "store"],
+    "matrixRef": "EC1",
+    "test": "The calendar files are the source of truth and the event cache is derived from them: a calendar is served from the cache rows only when the directory was indexed as a whole and every event file still has the state (device, inode, size, modification and change time) its row was made from; when the rows are missing or incomplete, the database cannot be used, or a file was added, changed or removed, the calendar is read from its files directly, with exactly the result of the direct reader, and the directory is indexed in the background.",
+    "status": "required"
+  },
+  {
+    "id": "POLICY:cache-hidden-events-not-stored",
+    "rfc": "policy",
+    "section": "event cache",
+    "level": "policy",
+    "quote": "",
+    "verified": "paraphrase",
+    "scope": ["store"],
+    "matrixRef": "EC2",
+    "test": "A file whose event has CLASS other than PUBLIC gets a hidden row of the cache that carries only the file name, the uid and the file state: no lines and no other property. Such a row never yields an event or a line of the file, and a calendar that has one is read from its files directly, with exactly the result of the direct reader.",
+    "status": "required"
+  },
+  {
+    "id": "POLICY:cache-writes-bypass-cache",
+    "rfc": "policy",
+    "section": "new_event, update_event, end_event_series, respond_to_event",
+    "level": "policy",
+    "quote": "",
+    "verified": "paraphrase",
+    "scope": ["generate", "edit", "store"],
+    "matrixRef": "EC3",
+    "test": "The tools that write never use the event cache to find or edit an event: they read and write the calendar files directly, even when the cache knows nothing of the event, and they tell the cache that the calendar's directory changed only after a successful write (never after a refused call), so the directory is indexed again in the background.",
+    "status": "required"
+  },
+  {
+    "id": "POLICY:cache-refresh-background-only",
+    "rfc": "policy",
+    "section": "refresh_cache",
+    "level": "policy",
+    "quote": "",
+    "verified": "paraphrase",
+    "scope": ["store"],
+    "matrixRef": "EC4",
+    "test": "refresh_cache checks its parameters (calendar configured; files only with calendar; plain .ics file names; no path, hidden or temporary name, no '@'; not empty; at most 1000) and answers at once with what was queued, never that the work is finished: the indexing runs in the background. An invalid call is refused before the cache sees anything; a call that cannot be queued says so. No calendar file is created, changed or removed by the tool.",
+    "status": "required"
+  },
+  {
+    "id": "POLICY:cache-off-when-unusable",
+    "rfc": "policy",
+    "section": "startup",
+    "level": "policy",
+    "quote": "",
+    "verified": "paraphrase",
+    "scope": ["store"],
+    "matrixRef": "EC5",
+    "test": "A cache location that cannot be used (for example inside a calendar's directory) does not stop the server from starting: the start checks report it as the reason why the cache is switched off, the calendars are otherwise unchanged, and the read tools then read the calendar files directly.",
+    "status": "required"
   }
 ]

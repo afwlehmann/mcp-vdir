@@ -82,6 +82,17 @@ in
       '';
     };
 
+    cacheWorkers = lib.mkOption {
+      type = lib.types.nullOr (lib.types.ints.between 1 8);
+      default = null;
+      example = 2;
+      description = ''
+        How many background threads index the event cache (1 to 8). Unset means the default of
+        2. The value is read once at startup and applies to one server process. The location of
+        the cache is not an option: it follows `XDG_CACHE_HOME`.
+      '';
+    };
+
     calendars = lib.mkOption {
       type = lib.types.attrsOf calendarModule;
       default = { };
@@ -118,6 +129,7 @@ in
           calendars = lib.mapAttrs (_: calendar: lib.filterAttrs (_: v: v != null) calendar) cfg.calendars;
         }
         // lib.optionalAttrs (cfg.defaultCalendar != null) { inherit (cfg) defaultCalendar; }
+        // lib.optionalAttrs (cfg.cacheWorkers != null) { inherit (cfg) cacheWorkers; }
       )
       + "\n";
   };

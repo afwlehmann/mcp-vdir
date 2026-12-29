@@ -69,6 +69,7 @@ describe("MCP server (in process)", () => {
       "list_calendars",
       "list_events",
       "new_event",
+      "refresh_cache",
       "respond_to_event",
       "search_events",
       "update_event",
@@ -85,10 +86,17 @@ describe("MCP server (in process)", () => {
       expect(described(name)).toMatch(/cannot be undone/);
       expect(described(name)).toMatch(/Ask the user for confirmation/);
     }
-    for (const name of ["list_calendars", "list_events", "events_in_range", "search_events"]) {
+    for (const name of [
+      "list_calendars",
+      "list_events",
+      "events_in_range",
+      "search_events",
+      "refresh_cache",
+    ]) {
       expect(described(name)).not.toMatch(/WRITE OPERATION/);
       expect(described(name)).not.toMatch(/khal/);
     }
+    expect(described("refresh_cache")).toMatch(/never a calendar file is changed/);
   });
 
   it("list_calendars returns the sorted names", async () => {

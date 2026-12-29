@@ -68,10 +68,14 @@ export const removeDir = (dir: string): Promise<void> => rm(dir, { recursive: tr
 /** Settings for tests; nothing is read from the real environment. */
 export const testSettings = (overrides: Partial<Settings> = {}): Settings => ({
   calendars: {},
-  configPath: join(tmpdir(), "mcp-vdir-tests-no-such-dir", "mcp-vdir.json"),
+  configPath: join(tmpdir(), "mcp-vdir-tests-no-such-dir", "config", "mcp-vdir.json"),
   configSource: "default",
   configFound: true,
   timezone: "Europe/Berlin",
+  cacheDir: join(tmpdir(), "mcp-vdir-tests-no-such-dir", "cache"),
+  cachePath: join(tmpdir(), "mcp-vdir-tests-no-such-dir", "cache", "cache.sqlite"),
+  cacheSource: "default",
+  cacheWorkers: 2,
   ...overrides,
 });
 
@@ -100,7 +104,13 @@ export const sandbox = async (): Promise<Sandbox> => {
       const calendars = Object.fromEntries(
         await Promise.all(names.map(async (n) => [n, { path: await vdir(n) }] as const)),
       );
-      return testSettings({ calendars, configPath: join(dir, "cfg.json"), ...overrides });
+      return testSettings({
+        calendars,
+        configPath: join(dir, "config", "cfg.json"),
+        cacheDir: join(dir, "cache"),
+        cachePath: join(dir, "cache", "cache.sqlite"),
+        ...overrides,
+      });
     },
     read: (relative) => readFile(join(dir, relative), "utf8").catch(() => undefined),
     cleanup: () => removeDir(dir),

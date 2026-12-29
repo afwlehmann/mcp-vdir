@@ -1,5 +1,6 @@
 {
   "defaultCalendar": "work",
+  "cacheWorkers": 2,
   "calendars": {
     "work": { "path": "/home/me/.local/share/calendars/work", "email": "me@example.com", "alarm": "1d" },
     "private": { "path": "/home/me/.local/share/calendars/private", "email": "me@example.org", "alarm": "none" },

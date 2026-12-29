@@ -33,6 +33,8 @@ export const maskEmail = (email: string): string => {
 export const startupReport = (settings: Settings): Record<string, unknown> => ({
   configPath: settings.configPath,
   timezone: settings.timezone,
+  cachePath: settings.cachePath,
+  cacheWorkers: settings.cacheWorkers,
   ...(settings.defaultCalendar === undefined ? {} : { defaultCalendar: settings.defaultCalendar }),
   calendars: Object.fromEntries(
     Object.entries(settings.calendars).map(([name, calendar]) => [

@@ -183,8 +183,10 @@ export const setup = (settings: Settings, io: SetupIo): Effect.Effect<void, AppE
       (rl) => Effect.sync(() => rl.close()),
     );
 
+    // cacheWorkers is not asked for: the value of the file is kept as it is
     yield* saveConfig(settings.configPath, {
       ...(defaultCalendar === undefined ? {} : { defaultCalendar }),
+      ...(existing.cacheWorkers === undefined ? {} : { cacheWorkers: existing.cacheWorkers }),
       calendars,
     });
     io.log(`\nSaved ${Object.keys(calendars).length} calendar(s) to ${settings.configPath}`);

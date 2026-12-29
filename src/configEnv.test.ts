@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   calendarEnvName,
+  ENV_CACHE_WORKERS,
   ENV_DEFAULT_CALENDAR,
   envSegment,
   parseConfigValidated,
@@ -27,6 +28,7 @@ describe("environment variable names", () => {
 
   it("follow one schema: MCP_VDIR_ + the key path in capitals, every part joined by a single underscore", () => {
     expect(ENV_DEFAULT_CALENDAR).toBe("MCP_VDIR_DEFAULT_CALENDAR");
+    expect(ENV_CACHE_WORKERS).toBe("MCP_VDIR_CACHE_WORKERS");
     expect(calendarEnvName("work", "path")).toBe("MCP_VDIR_CALENDARS_WORK_PATH");
     expect(calendarEnvName("my-cal", "email")).toBe("MCP_VDIR_CALENDARS_MY_CAL_EMAIL");
     expect(calendarEnvName("home", "alarm")).toBe("MCP_VDIR_CALENDARS_HOME_ALARM");
@@ -146,6 +148,48 @@ describe("environment overrides of the config file", () => {
   it("leave a calendars value of the file that is not an object to the usual error", () => {
     const e = problems(JSON.stringify({ calendars: [] }), { MCP_VDIR_CALENDARS_WORK_PATH: "/cal/work" });
     expect(e).toEqual(["calendars must be a JSON object of calendar name -> settings"]);
+  });
+});
+
+describe("MCP_VDIR_CACHE_WORKERS", () => {
+  const withFileWorkers = (cacheWorkers: unknown): string =>
+    JSON.stringify({ cacheWorkers, calendars: { work: { path: "/cal/work" } } });
+  const workers = (json: string | undefined, value: string | undefined): number | undefined =>
+    unwrap(parseConfigWithEnv(json, { [ENV_CACHE_WORKERS]: value })).cacheWorkers;
+
+  it("is accepted with every whole number from 1 to 8, and beats the file", () => {
+    for (const value of ["1", "3", "8"]) {
+      expect(workers(withFileWorkers(4), value)).toBe(Number(value));
+      expect(typeof workers(withFileWorkers(4), value)).toBe("number");
+    }
+  });
+
+  it("sets the value when there is no file", () => {
+    expect(workers(undefined, "6")).toBe(6);
+  });
+
+  it("is trimmed around the value", () => {
+    expect(workers(withFileWorkers(4), " 3 ")).toBe(3);
+  });
+
+  it.each(["", "   ", "\t\n"])("counts as unset when it is %j, so the file's value stays", (value) => {
+    expect(workers(withFileWorkers(4), value)).toBe(4);
+    expect("cacheWorkers" in unwrap(parseConfigWithEnv(undefined, { [ENV_CACHE_WORKERS]: value }))).toBe(
+      false,
+    );
+  });
+
+  it.each(["0", "9", "-1", "+3", "2.0", "2abc", "02", "two"])("rejects %j, naming the variable", (value) => {
+    const e = problems(withFileWorkers(4), { [ENV_CACHE_WORKERS]: value });
+    expect(e).toEqual([
+      `MCP_VDIR_CACHE_WORKERS must be a whole number from 1 to 8, got ${JSON.stringify(value)}`,
+    ]);
+  });
+
+  it("names the variable for a rejected value, the file for a value of the file", () => {
+    expect(problems(withFileWorkers(0), {})).toEqual([
+      "cacheWorkers must be a whole number from 1 to 8, got 0",
+    ]);
   });
 });
 

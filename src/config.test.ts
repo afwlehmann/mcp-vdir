@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   CONFIG_KEYS,
+  cacheLocation,
+  cacheLocationProblem,
   configLocation,
+  DEFAULT_CACHE_WORKERS,
   defaultConfig,
   interpretAnswer,
   interpretPath,
@@ -10,6 +13,7 @@ import {
   parseConfig,
   resolveAddress,
   resolveAlarm,
+  resolveCacheWorkers,
   resolveCalendar,
   serializeConfig,
 } from "./config.js";
@@ -119,8 +123,8 @@ describe("parseConfig / serializeConfig", () => {
     expect(unwrap(parseConfig("{}"))).toEqual(defaultConfig);
   });
 
-  it("knows exactly two keys: defaultCalendar and calendars", () => {
-    expect(CONFIG_KEYS).toEqual(["defaultCalendar", "calendars"]);
+  it("knows exactly three keys: defaultCalendar, cacheWorkers and calendars", () => {
+    expect(CONFIG_KEYS).toEqual(["defaultCalendar", "cacheWorkers", "calendars"]);
     expect(Object.keys(JSON.parse(serializeConfig(defaultConfig)))).toEqual(["calendars"]);
   });
 
@@ -167,7 +171,7 @@ describe("parseConfig / serializeConfig", () => {
 
   it("rejects unknown top-level keys", () => {
     expect(failure(parseConfig('{"typo":1}')).message).toBe(
-      "unknown config key 'typo' (expected 'defaultCalendar', 'calendars')",
+      "unknown config key 'typo' (expected 'defaultCalendar', 'cacheWorkers', 'calendars')",
     );
     expect(failure(parseConfig('{"khal":"khal","typo":1}')).message).toMatch(/unknown config key 'typo'/);
     expect(failure(parseConfig('{"work":"nope"}')).message).toMatch(/unknown config key 'work'/);
@@ -387,6 +391,163 @@ describe("defaultCalendar", () => {
       parseConfig(JSON.stringify({ defaultCalendar: 42, calendars: { work: { path: "rel" } } })),
     );
     expect(e.message).toMatch(/^2 problems:/);
+  });
+});
+
+describe("cacheWorkers", () => {
+  const withWorkers = (cacheWorkers: unknown): string =>
+    JSON.stringify({ cacheWorkers, calendars: { work: { path: "/cal/work" } } });
+  const messageOf = (cacheWorkers: unknown): string =>
+    failure(parseConfig(withWorkers(cacheWorkers))).message;
+
+  it.each([1, 2, 8])("accepts %j", (n) => {
+    const c = unwrap(parseConfig(withWorkers(n)));
+    expect(c.cacheWorkers).toBe(n);
+    expect(unwrap(parseConfig(serializeConfig(c))).cacheWorkers).toBe(n);
+  });
+
+  it("is optional: absent when the file does not set it", () => {
+    const c = unwrap(parseConfig('{"calendars":{"work":{"path":"/cal/work"}}}'));
+    expect("cacheWorkers" in c).toBe(false);
+    expect(c.cacheWorkers).toBeUndefined();
+  });
+
+  it.each([0, 9, -1, 1.5, true, null, ["2"], { workers: 2 }, "two", "2", " 2 "])(
+    "rejects %j in the file",
+    (value) => {
+      expect(messageOf(value)).toBe(
+        `cacheWorkers must be a whole number from 1 to 8, got ${JSON.stringify(value)}`,
+      );
+    },
+  );
+
+  it("is reported together with the other problems", () => {
+    expect(failure(parseConfig('{"cacheWorkers":0,"typo":1}')).message).toMatch(/^2 problems:/);
+  });
+
+  it("is only written when it is set, in the order defaultCalendar, cacheWorkers, calendars", () => {
+    const c = unwrap(
+      parseConfig('{"defaultCalendar":"work","cacheWorkers":3,"calendars":{"work":{"path":"/cal/work"}}}'),
+    );
+    expect(Object.keys(JSON.parse(serializeConfig(c)) as object)).toEqual([
+      "defaultCalendar",
+      "cacheWorkers",
+      "calendars",
+    ]);
+    const bare = unwrap(parseConfig('{"defaultCalendar":"work","calendars":{"work":{"path":"/cal/work"}}}'));
+    expect(Object.keys(JSON.parse(serializeConfig(bare)) as object)).toEqual([
+      "defaultCalendar",
+      "calendars",
+    ]);
+  });
+});
+
+describe("resolveCacheWorkers", () => {
+  it("is the default of 2 when nothing is configured", () => {
+    expect(resolveCacheWorkers({})).toBe(DEFAULT_CACHE_WORKERS);
+    expect(DEFAULT_CACHE_WORKERS).toBe(2);
+    expect(resolveCacheWorkers(defaultConfig)).toBe(2);
+  });
+
+  it("is the configured number", () => {
+    expect(resolveCacheWorkers({ cacheWorkers: 5 })).toBe(5);
+    expect(resolveCacheWorkers({ cacheWorkers: 1 })).toBe(1);
+  });
+});
+
+describe("cacheLocation", () => {
+  it("prefers XDG_CACHE_HOME, then ~/.cache", () => {
+    expect(unwrap(cacheLocation({ XDG_CACHE_HOME: "/xdg-cache" }, "/home/u"))).toEqual({
+      dir: "/xdg-cache/mcp-vdir",
+      path: "/xdg-cache/mcp-vdir/cache.sqlite",
+      source: "XDG_CACHE_HOME",
+    });
+    expect(unwrap(cacheLocation({}, "/home/u"))).toEqual({
+      dir: "/home/u/.cache/mcp-vdir",
+      path: "/home/u/.cache/mcp-vdir/cache.sqlite",
+      source: "default",
+    });
+  });
+
+  it("trims the variable and treats an empty or blank one as unset", () => {
+    expect(unwrap(cacheLocation({ XDG_CACHE_HOME: "  /xdg-cache \n" }, "/home/u")).path).toBe(
+      "/xdg-cache/mcp-vdir/cache.sqlite",
+    );
+    for (const value of ["", "   ", "\t\n"])
+      expect(unwrap(cacheLocation({ XDG_CACHE_HOME: value }, "/home/u")).source).toBe("default");
+  });
+
+  it("rejects a relative path, which would depend on the working directory", () => {
+    expect(failure(cacheLocation({ XDG_CACHE_HOME: "cache" }, "/home/u"))).toEqual([
+      'XDG_CACHE_HOME must be an absolute path, got "cache"',
+    ]);
+    expect(failure(cacheLocation({ XDG_CACHE_HOME: "~/.cache" }, "/home/u"))).toEqual([
+      'XDG_CACHE_HOME must be an absolute path, got "~/.cache"',
+    ]);
+  });
+});
+
+describe("cacheLocationProblem", () => {
+  const work = { work: { path: "/cal/work" } };
+  const problemOf = (
+    cacheDir: string,
+    calendars: Readonly<Record<string, { readonly path: string }>> = work,
+    configPath = "/cfg/mcp-vdir.json",
+  ): string | undefined => cacheLocationProblem(cacheDir, calendars, configPath);
+
+  it("is undefined for a location of its own", () => {
+    expect(problemOf("/home/u/.cache/mcp-vdir")).toBeUndefined();
+    expect(problemOf("/cache/mcp-vdir", { work: { path: "/calendars/work" } })).toBeUndefined();
+  });
+
+  it("is a problem when the cache is inside a vdir, or is the vdir", () => {
+    expect(problemOf("/cal/work/cache")).toBe(
+      "the cache directory /cal/work/cache is inside the vdir of calendar 'work' (/cal/work); move XDG_CACHE_HOME",
+    );
+    expect(problemOf("/cal/work")).toMatch(
+      /^the cache directory \/cal\/work is inside the vdir of calendar 'work'/,
+    );
+  });
+
+  it("is a problem when a vdir is inside the cache", () => {
+    expect(problemOf("/cache", { work: { path: "/cache/work" } })).toBe(
+      "the vdir of calendar 'work' (/cache/work) is inside the cache directory /cache; move XDG_CACHE_HOME",
+    );
+  });
+
+  it("names the first calendar in alphabetical order when several are affected", () => {
+    const calendars = { b: { path: "/cal/b" }, a: { path: "/cal" } };
+    expect(problemOf("/cal/b", calendars)).toBe(
+      "the cache directory /cal/b is inside the vdir of calendar 'a' (/cal); move XDG_CACHE_HOME",
+    );
+  });
+
+  it("is a problem when the cache holds the directory of the config file, or is that directory", () => {
+    expect(problemOf("/cfg")).toBe(
+      "the directory of the config file (/cfg/mcp-vdir.json) is inside the cache directory /cfg; move XDG_CACHE_HOME or MCP_VDIR_CONFIG",
+    );
+    expect(problemOf("/cfg/../cfg")).toMatch(
+      /^the directory of the config file \(\/cfg\/mcp-vdir\.json\) is inside the cache directory \/cfg\/\.\.\/cfg; move XDG_CACHE_HOME or MCP_VDIR_CONFIG$/,
+    );
+  });
+
+  it("is no problem when the config file lies in a directory above the cache", () => {
+    // the usual case: the config in a home directory or a sandbox, the cache below it
+    expect(problemOf("/cfg/cache")).toBeUndefined();
+    expect(problemOf("/cfg/./cache")).toBeUndefined();
+  });
+
+  it("compares resolved paths", () => {
+    expect(problemOf("/cfg/./")).toMatch(
+      /^the directory of the config file \(\/cfg\/mcp-vdir\.json\) is inside the cache directory \/cfg\/\.\/; /,
+    );
+    // a trailing slash on the cache directory is the same directory
+    expect(problemOf("/cal/work/")).toMatch(
+      /^the cache directory \/cal\/work\/ is inside the vdir of calendar 'work'/,
+    );
+    expect(problemOf("/cache/mcp-vdir/", { work: { path: "/cache/mcp-vdir/work" } })).toMatch(
+      /^the vdir of calendar 'work' \(\/cache\/mcp-vdir\/work\) is inside the cache directory \/cache\/mcp-vdir\/; move XDG_CACHE_HOME$/,
+    );
   });
 });
 

@@ -1,7 +1,11 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { Effect } from "effect";
+import { Effect, Result } from "effect";
 import { z } from "zod";
+import { disabledCache } from "./cache/index.js";
+import { MAX_REFRESH_FILES, parseRefresh } from "./cache/refresh.js";
+import type { Cache, RefreshAnswer } from "./cache/schema.js";
 import { listCalendars } from "./calendars.js";
+import { resolveCalendar } from "./config.js";
 import { MAX_DESCRIPTION, MAX_TITLE, updateEvent } from "./editEvent.js";
 import { endSeries } from "./endSeries.js";
 import type { AppError } from "./errors.js";
@@ -11,7 +15,7 @@ import { MAX_ADDRESS, RecurrenceSpec } from "./recurrence.js";
 import { respondToEvent } from "./respondEvent.js";
 import type { Settings } from "./settings.js";
 import { Compat } from "./singlePosition.js";
-import { MAX_NAME } from "./vdir.js";
+import { MAX_NAME, vdirOf } from "./vdir.js";
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
 
@@ -20,12 +24,19 @@ const text = (t: string, isError = false): ToolResult => ({
   ...(isError ? { isError: true } : {}),
 });
 
-/** Run an effect at the edge: failures become MCP error results, never exceptions. */
-const respond = <A>(eff: Effect.Effect<A, AppError>, render: (a: A) => string): Promise<ToolResult> =>
+/** Runs an effect at the edge: failures become MCP error results, never exceptions. */
+const respond = <A>(
+  eff: Effect.Effect<A, AppError>,
+  render: (a: A) => string,
+  onSuccess?: (a: A) => void,
+): Promise<ToolResult> =>
   Effect.runPromise(
     Effect.match(eff, {
       onFailure: (e) => text(`${e._tag}: ${e.message}`, true),
-      onSuccess: (a) => text(render(a)),
+      onSuccess: (a) => {
+        onSuccess?.(a);
+        return text(render(a));
+      },
     }),
   );
 
@@ -51,10 +62,39 @@ const DAY = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "must be YYYY-MM-DD");
 export interface ServerDeps {
   readonly uid: () => string;
   readonly now: () => Date;
+  /** the event cache; without one every calendar is read from its files directly */
+  readonly cache?: Cache;
 }
+
+/** What `refresh_cache` says when nothing was queued: the files are read directly. */
+export const renderRefreshAnswer = (answer: RefreshAnswer): ToolResult =>
+  answer.queued
+    ? text(answer.text)
+    : answer.reason === "newer"
+      ? text(
+          "The cache was made by a newer version of mcp-vdir, which this version does not change: nothing was queued. Events are read from the calendar files directly.",
+          true,
+        )
+      : text(
+          answer.reason === "disabled"
+            ? "The event cache is not used on this machine (the server's log says why): nothing was queued. Events are read from the calendar files directly."
+            : "The event cache cannot be used right now: nothing was queued. Events are read from the calendar files directly.",
+          true,
+        );
+
+export const REFRESH_DESCRIPTION =
+  "Refresh the server's event cache (a derived copy of the calendar files under the XDG cache directory; never a calendar file is changed, so nothing needs confirmation). Call it after creating, changing or removing `.ics` files by other means (for example a file an agent wrote itself): the server notices such changes on its own within about a minute, this makes it index them now. Without arguments every configured calendar is indexed; with `calendar` only that calendar; with `calendar` and `files` (plain `.ics` file names such as `abc123.ics`, at most 1000) only those files, which are read again even if they seem unchanged. The work runs in the background: the result says what was queued, not that it has finished; read-only calendars work too.";
 
 export const createServer = (settings: Settings, deps: ServerDeps): McpServer => {
   const server = new McpServer({ name: "mcp-vdir", version: "4.0.0" });
+  const cache = deps.cache ?? disabledCache(settings);
+
+  /** A write tool: after the calendar's file was written the cache is told that the directory changed. */
+  const write = (eff: Effect.Effect<string, AppError>, calendar: string | undefined): Promise<ToolResult> =>
+    respond(eff, plain, () => {
+      const dir = calendar === undefined ? undefined : vdirOf(settings, calendar);
+      if (typeof dir === "string") cache.directoryChanged(dir);
+    });
 
   server.tool("list_calendars", "List the configured calendars (names, sorted), one per line.", {}, () =>
     respond(
@@ -69,14 +109,14 @@ export const createServer = (settings: Settings, deps: ServerDeps): McpServer =>
     "list_events",
     `List events in a range of days. \`range\` is a day word ('today', 'tomorrow' or 'YYYY-MM-DD'), optionally followed by a second day or a length such as '7d' (e.g. 'today 7d', '2026-11-01 2026-11-08'). ${RANGE_WORDS}. Omit it for today and the next 7 days. Times are in the server's local time zone. Each event has the fields calendar, startDate, startTime, endDate, endTime, title, location, organizer, attendees, uid, status, cancelled, allDay, repeatPattern and description. Returns JSON; files that could not be read are listed after it.`,
     { range: z.string().max(64).optional(), calendar: z.string().max(MAX_NAME).optional() },
-    (p) => respond(listEvents(settings, p, deps.now()), renderEvents),
+    (p) => respond(listEvents(settings, p, deps.now(), cache.readCalendar), renderEvents),
   );
 
   server.tool(
     "events_in_range",
     `List all events intersecting the days from \`start\` up to \`end\`. ${RANGE_WORDS}. Returns JSON; files that could not be read are listed after it.`,
     { start: z.string().max(32), end: z.string().max(32), calendar: z.string().max(MAX_NAME).optional() },
-    (p) => respond(eventsInRange(settings, p, deps.now()), renderEvents),
+    (p) => respond(eventsInRange(settings, p, deps.now(), cache.readCalendar), renderEvents),
   );
 
   server.tool(
@@ -87,7 +127,28 @@ export const createServer = (settings: Settings, deps: ServerDeps): McpServer =>
       calendar: z.string().max(MAX_NAME).optional(),
       range: z.string().max(64).optional(),
     },
-    (p) => respond(searchEvents(settings, p, deps.now()), renderEvents),
+    (p) => respond(searchEvents(settings, p, deps.now(), cache.readCalendar), renderEvents),
+  );
+
+  server.tool(
+    "refresh_cache",
+    REFRESH_DESCRIPTION,
+    {
+      calendar: z.string().max(MAX_NAME).optional().describe("Calendar name (see list_calendars)"),
+      files: z
+        .array(z.string().max(201))
+        .max(MAX_REFRESH_FILES)
+        .optional()
+        .describe("Plain .ics file names of the calendar to read again; omit to refresh the whole calendar"),
+    },
+    (p) => {
+      const parsed = parseRefresh(settings, p);
+      return Promise.resolve(
+        Result.isFailure(parsed)
+          ? text(`${parsed.failure._tag}: ${parsed.failure.message}`, true)
+          : renderRefreshAnswer(cache.refresh(parsed.success)),
+      );
+    },
   );
 
   server.tool(
@@ -139,7 +200,10 @@ export const createServer = (settings: Settings, deps: ServerDeps): McpServer =>
         ),
     },
     ({ timezone, ...p }) =>
-      respond(newEvent(settings, { ...p, zone: timezone }, deps.uid(), deps.now()), plain),
+      write(
+        newEvent(settings, { ...p, zone: timezone }, deps.uid(), deps.now()),
+        resolveCalendar(settings, p.calendar),
+      ),
   );
 
   server.tool(
@@ -161,7 +225,7 @@ export const createServer = (settings: Settings, deps: ServerDeps): McpServer =>
       start: z.string().max(32).optional().describe("New start 'YYYY-MM-DD HH:MM'; needs `end`"),
       end: z.string().max(32).optional().describe("New end 'HH:MM' on the day of `start`; needs `start`"),
     },
-    (p) => respond(updateEvent(settings, p, deps.uid(), deps.now()), plain),
+    (p) => write(updateEvent(settings, p, deps.uid(), deps.now()), p.calendar),
   );
 
   server.tool(
@@ -173,9 +237,9 @@ export const createServer = (settings: Settings, deps: ServerDeps): McpServer =>
       last_date: DAY.describe("'YYYY-MM-DD' of the last occurrence that stays"),
     },
     (p) =>
-      respond(
+      write(
         endSeries(settings, { calendar: p.calendar, uid: p.uid, lastDate: p.last_date }, deps.now()),
-        plain,
+        p.calendar,
       ),
   );
 
@@ -192,7 +256,7 @@ export const createServer = (settings: Settings, deps: ServerDeps): McpServer =>
         .describe("Recurring events: 'all' (default) or one occurrence"),
       date: DAY.optional().describe("'YYYY-MM-DD' of the occurrence, for scope 'instance'"),
     },
-    (p) => respond(respondToEvent(settings, p, deps.now()), plain),
+    (p) => write(respondToEvent(settings, p, deps.now()), p.calendar),
   );
 
   return server;

@@ -14,6 +14,7 @@ Formerly called `mcp-khal`: version 2.x ran the `khal` command line tool, and ve
 | `list_events` | List events in a range of days (default: today + 7 days) | `range?`, `calendar?` |
 | `events_in_range` | List all events intersecting the days from `start` up to `end` | `start`, `end`, `calendar?` |
 | `search_events` | Search events by text | `query`, `calendar?`, `range?` |
+| `refresh_cache` | Have the [event cache](#event-cache) index calendars again after `.ics` files were created, changed or removed by other means (runs in the background and changes no calendar file) | `calendar?`, `files?` |
 | `new_event` | Create an event or a recurring series | `start`, `end?`, `duration?`, `timezone?`, `summary`, `calendar?`, `location?`, `description?`, `alarm?`, `recurrence?`, `attendees?`, `organizer?` |
 | `update_event` | Change an existing event, all of a series, one occurrence or the occurrences from a date on | `calendar`, `uid`, `scope?`, `date?`, `summary?`, `location?`, `description?`, `start?`, `end?` |
 | `end_event_series` | End a recurring event after a given day | `calendar`, `uid`, `last_date` |
@@ -34,7 +35,7 @@ The range of `list_events` and `search_events` is ISO, not free text. The gramma
 `A` and `B` are `today`, `tomorrow` or a date. `events_in_range` takes `start` and `end` as two such day words (the end day is exclusive). Weekday names, `yesterday`, `now`, `eod`, `week` and locale date formats are not understood. Days are calendar days in the server's [time zone](#time-zones), so a range across a DST change is still whole days. An event is in the range when it intersects the half-open interval `[start of the first day, start of the end day)`; an event that merely ends at the start is not in it. `search_events` matches a case-insensitive substring of title, location or description (no patterns) and, without a `range`, looks a year back and a year ahead.
 
 ### Writing
-`new_event`, `update_event`, `end_event_series` and `respond_to_event` are the tools that write. Their descriptions tell the calling agent to ask the user for confirmation first (and never to invite attendees without explicit approval). The other tools are read-only and also work on read-only calendars; on a calendar directory that is not writable, the tools that write fail with a message naming the directory. If the title of a new event contains `/`, the event is still created, but the result ends with a warning for the agent: some CalDAV servers have synchronization problems with such titles.
+`new_event`, `update_event`, `end_event_series` and `respond_to_event` are the tools that write. Their descriptions tell the calling agent to ask the user for confirmation first (and never to invite attendees without explicit approval). The other tools are read-only and also work on read-only calendars; on a calendar directory that is not writable, the tools that write fail with a message naming the directory. They never use the [event cache](#event-cache): they find and edit events in the calendar files themselves and only tell the cache afterwards that the directory changed. If the title of a new event contains `/`, the event is still created, but the result ends with a warning for the agent: some CalDAV servers have synchronization problems with such titles.
 
 `new_event` takes structured fields and writes a new `.ics` file into the calendar's `path`:
 - `start` is `YYYY-MM-DD` for an all-day event (then `end` is the last day, inclusive) or `YYYY-MM-DDTHH:MM` for a timed one.
@@ -63,6 +64,26 @@ Everything an agent passes in is checked before anything is read or written, and
 - **Shape (schema):** `calendar` and `uid` at most 255 characters; summary and location at most 1,000, description at most 20,000; days exactly `YYYY-MM-DD` (then checked to be a real date); times exactly `YYYY-MM-DDTHH:MM`; `scope` and `response` only the listed values; `timezone` a known IANA zone.
 - **Text** (summary, location, description): no control characters or Unicode line/paragraph separators; line breaks, `,`, `;` and `\` are escaped, so text can never add ICS lines or properties.
 - **Files:** a calendar is addressed by its configured `path`, never by a path from the call. Events are found by `uid` among the `.ics` files of that directory only (directories, other files and files over 2 MiB are skipped). A new file gets a plain name (letters, digits, `.`, `_`, `-`; never `@`, which vdirsyncer has trouble with) and never overwrites an existing one. Writes go to a temporary file in the same directory and are renamed over the old one.
+
+### Event cache
+The server keeps a derived copy of the calendar files in one SQLite database, the event cache, so that a calendar does not have to be parsed again for every call. The calendar files remain the only source of truth: the cache can be deleted at any time, and the server then builds it again. It lives at `$XDG_CACHE_HOME/mcp-vdir/cache.sqlite`, else `~/.cache/mcp-vdir/cache.sqlite` (see [Environment variables](#environment-variables)). Its files are created with mode `0600` in a directory with mode `0700`.
+
+- **Reading.** `list_events`, `events_in_range` and `search_events` answer from the cache for a calendar only when its directory was indexed as a whole and every event file still has the state it had when it was indexed (device, inode, size, modification time, change time). In every other case (a file was added, changed or removed by another program, the directory was not indexed completely, the database cannot be used) they read the files of that calendar directly, with exactly the output they had without the cache, and have the directory indexed in the background.
+- **Events that are not public.** For a file whose event has a `CLASS` other than `PUBLIC`, the cache keeps only that the file exists, its state and the uid: no line and no other property. A calendar with such a file is always read from its files directly.
+- **Writing.** The tools that write never use the cache: they read and write the calendar files as described under [Writing](#writing) and only tell the cache afterwards that the directory changed.
+- **In the background.** Indexing runs in worker threads (how many: `cacheWorkers`, 1 to 8, default 2) and never makes a tool call wait. A worker that dies, or that does not answer within two minutes, is started again and its work is queued again; after five failed attempts the work waits for the next periodic check. Changes made by other programs (vdirsyncer, an editor, an agent) are noticed by watching the calendar directories (changes of one directory are collected for 250 ms) and by a check of every directory every 60 seconds. Several server processes may share the database: their work is coordinated by SQLite and by numbers that grow with every write. The cache has a version: a database from an older version of mcp-vdir is built again, and one written by a newer version is left alone and not written to by an older version. A damaged database file is set aside (renamed, never deleted) and built again.
+- **When it cannot be used.** If the cache directory cannot be used (it cannot be written to, it is a symbolic link, it lies inside a calendar directory or a calendar lies inside it, or it is the directory of the config file or lies above it), the server logs why on stderr and reads the calendar files directly. The server starts all the same.
+- **Privacy.** Nothing in the cache, in the log or in the answer of `refresh_cache` reveals details of an event whose `CLASS` is not `PUBLIC`.
+
+`refresh_cache` has the cache index calendars again. It is meant for `.ics` files that were created, changed or removed by other means, for example a file an agent wrote itself (the server notices such changes on its own within about a minute; the tool makes it index them now). It changes no calendar file, so the agent does not need to ask the user for confirmation, and it works on read-only calendars.
+
+| Arguments | What is queued |
+|---|---|
+| none | Every configured calendar |
+| `calendar` | That calendar |
+| `calendar` and `files` | Only these files of the calendar; they are read again even when they seem unchanged |
+
+`files` is an array of plain `.ics` file names such as `abc123.ics` (at most 1000). `files` without `calendar`, an unknown calendar, an empty array, and names that contain a directory, do not end in `.ics` (for example a temporary `a.ics.tmp`), start with `.` (hidden) or contain `@` are refused as errors before anything is queued. A file that no longer exists is forgotten. The answer comes at once and says what was queued, never that the work has finished. When the cache belongs to a newer version of mcp-vdir, or cannot be used right now, the tool says so and queues nothing.
 
 ### Default calendar
 When a `new_event` call names no `calendar`, the event goes to `defaultCalendar` from the config. It is required when several calendars are configured and optional when there is exactly one (that one is then used). The server checks at startup that it is one of the configured calendars. The order in which calendars are configured is irrelevant; calendar names are shown sorted.
@@ -132,6 +153,7 @@ The config file is `$MCP_VDIR_CONFIG`, else `$XDG_CONFIG_HOME/mcp-vdir.json`, el
 ```json
 {
   "defaultCalendar": "work",
+  "cacheWorkers": 2,
   "calendars": {
     "work": { "path": "/home/me/.local/share/calendars/work", "email": "me@example.com", "alarm": "1d" },
     "private": { "path": "/home/me/.local/share/calendars/private", "email": "me@example.org", "alarm": "none" },
@@ -145,6 +167,7 @@ A ready-to-copy version is installed with the package at `share/doc/mcp-vdir/exa
 | Key | Default | Meaning |
 |---|---|---|
 | `defaultCalendar` | unset | The calendar `new_event` uses when a call names none. Required when several calendars are configured, optional with one. Checked against `calendars` at startup. See [Default calendar](#default-calendar). |
+| `cacheWorkers` | `2` | Number of background threads that index the event cache (1 to 8). Read once at startup; applies per server process. |
 | `calendars` | `{ }` | One object per calendar, by name. The name is what the tools show and take as `calendar`. |
 
 Each entry of `calendars` has one required and two optional fields and nothing else (a typo such as `emial` is an error):
@@ -163,19 +186,23 @@ Every setting of the config file can also be set, or overridden, by an environme
 | Config key | Environment variable |
 |---|---|
 | `defaultCalendar` | `MCP_VDIR_DEFAULT_CALENDAR` |
+| `cacheWorkers` | `MCP_VDIR_CACHE_WORKERS` |
 | `calendars.<name>.path` | `MCP_VDIR_CALENDARS_<NAME>_PATH` |
 | `calendars.<name>.email` | `MCP_VDIR_CALENDARS_<NAME>_EMAIL` |
 | `calendars.<name>.alarm` | `MCP_VDIR_CALENDARS_<NAME>_ALARM` |
 
 `<NAME>` is the calendar name in capitals, with every run of characters other than `A–Z` and `0–9` turned into one `_` (`work-1` becomes `WORK_1`). A calendar is found by that form, so `MCP_VDIR_CALENDARS_WORK_1_ALARM=15m` sets the reminder of the calendar `work-1` of the file. The calendar settings are a fixed set (`path`, `email`, `alarm`), so the setting is always the last part and the calendar everything between: an underscore inside a name is not ambiguous. A variable beats the file; an empty or blank variable counts as unset. A calendar that is only in the environment is named by its `<NAME>` in lower case (`MCP_VDIR_CALENDARS_PRIVATE_PATH` creates the calendar `private`), and it needs its `_PATH`, so the whole configuration can come from the environment and the file can be absent.
 
-A variable that starts with `MCP_VDIR_CALENDARS_` but is not one of these settings (`MCP_VDIR_CALENDARS_WORK_COLOR`, a lower-case name, a doubled underscore) stops the server at startup, as does a name two calendars of the file share (`a-b` and `a b`), because it could not be told apart. A wrong value is reported with the name of the variable, not of the file key. Two further variables do not set config values:
+A variable that starts with `MCP_VDIR_CALENDARS_` but is not one of these settings (`MCP_VDIR_CALENDARS_WORK_COLOR`, a lower-case name, a doubled underscore) stops the server at startup, as does a name two calendars of the file share (`a-b` and `a b`), because it could not be told apart. A wrong value is reported with the name of the variable, not of the file key. Three further variables do not set config values:
 
 | Environment variable | Meaning |
 |---|---|
 | `MCP_VDIR_CONFIG` | Path of the config file (absolute). |
 | `XDG_CONFIG_HOME` | Base directory of the config file when `MCP_VDIR_CONFIG` is unset (absolute). |
+| `XDG_CACHE_HOME` | Base directory of the event cache (absolute; see below). |
 | `TZ` | The server's [time zone](#time-zones), an IANA name. Set it in containers. |
+
+The event cache lives at `$XDG_CACHE_HOME/mcp-vdir/cache.sqlite`, else `~/.cache/mcp-vdir/cache.sqlite`. `XDG_CACHE_HOME` must be an absolute path; there is no config key for the location. It must not be a calendar's directory, contain one, or share its directory with the config file. When the location is unusable the server logs why and reads the calendar files directly; the cache never stops the server from starting.
 
 At startup the server logs its effective configuration as one line on stderr (stdout carries the MCP protocol): the config file path, the host time zone, the reminders and the calendar names. Addresses are masked (`m***@work.com`), values of secret-looking keys (`token`, `password`, `secret`, `api key`, …) and credentials inside URLs are redacted, and the process environment is never logged.
 
@@ -201,7 +228,8 @@ First, the values themselves:
 Then the values against the machine:
 - `defaultCalendar` is one of the configured calendars, and is set when there are several (with exactly one it is filled in),
 - every calendar `path` is a directory that can be read (one that cannot be written only makes the writing tools fail),
-- a config file named explicitly by `MCP_VDIR_CONFIG` exists (the default location may be missing: that means no calendars).
+- a config file named explicitly by `MCP_VDIR_CONFIG` exists (the default location may be missing: that means no calendars),
+- the location of the [event cache](#event-cache) can be used. This is the one check that does not stop the server: when the location cannot be used, the server starts without the cache, says why on stderr and reads the calendar files directly.
 
 `mcp-vdir setup` applies the first group but not the machine checks, so it can still be used to repair a configuration whose directories are gone.
 

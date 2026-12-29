@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Event cache.** The server keeps a derived copy of the calendar files in a SQLite database, `$XDG_CACHE_HOME/mcp-vdir/cache.sqlite` (else `~/.cache/mcp-vdir/cache.sqlite`), and indexes it in background threads; a tool call never waits for it. The calendar files remain the only source of truth: the read tools use the cache for a calendar only while every file is unchanged since it was indexed, and otherwise read the files directly with the same output. Changes made by other programs are noticed by watching the calendar directories and by a check every 60 seconds. The cache can be deleted at any time. When its location cannot be used, the server logs why and works without the cache.
+- **New tool `refresh_cache`** queues the indexing of every calendar, one calendar or single `.ics` files; it changes no calendar file and works on read-only calendars. See [Event cache](README.md#event-cache).
+- **New config key `cacheWorkers`** (variable `MCP_VDIR_CACHE_WORKERS`, Home Manager `programs.mcp-vdir.cacheWorkers`): how many background threads index the cache, 1 to 8, default 2.
+
 ## 4.0.0
 
 Version 4.0 renames the project from `mcp-khal` to `mcp-vdir`, because the server no longer uses khal (since 3.0). There are no functional changes; the rename breaks existing setups.

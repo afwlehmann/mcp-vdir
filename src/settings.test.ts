@@ -8,8 +8,13 @@ import { failure, removeDir, runFail, runOk, tempDir, unwrap } from "./testlib.j
 
 describe("buildSettings", () => {
   const config: Config = { calendars: { work: { path: "/cal/work", email: "me@work.com" } } };
+  const cache = {
+    dir: "/home/me/.cache/mcp-vdir",
+    path: "/home/me/.cache/mcp-vdir/cache.sqlite",
+    source: "default" as const,
+  };
   const build = (c: Config = config) =>
-    buildSettings({ config: c, configPath: "/c.json", timezone: "Europe/Berlin" });
+    buildSettings({ config: c, configPath: "/c.json", timezone: "Europe/Berlin", cache });
 
   it("takes the calendars from the config and remembers where it is", () => {
     expect(build()).toEqual({
@@ -18,6 +23,10 @@ describe("buildSettings", () => {
       configSource: "default",
       configFound: true,
       timezone: "Europe/Berlin",
+      cacheDir: cache.dir,
+      cachePath: cache.path,
+      cacheSource: "default",
+      cacheWorkers: 2,
     });
   });
 
@@ -42,6 +51,7 @@ describe("buildSettings", () => {
       configSource: "MCP_VDIR_CONFIG",
       configFound: false,
       timezone: "UTC",
+      cache,
     });
     expect(s).toMatchObject({ configSource: "MCP_VDIR_CONFIG", configFound: false });
   });
@@ -130,7 +140,99 @@ describe("loadSettings", () => {
       configSource: "MCP_VDIR_CONFIG",
       configFound: true,
       timezone: "Europe/Berlin",
+      cacheDir: join(dir, ".cache", "mcp-vdir"),
+      cachePath: join(dir, ".cache", "mcp-vdir", "cache.sqlite"),
+      cacheSource: "default",
+      cacheWorkers: 2,
     });
+  });
+
+  it("carries the cache location and the worker count from the environment and the config", async () => {
+    const path = join(dir, "cache.json");
+    await writeFile(path, '{"cacheWorkers":5,"calendars":{"work":{"path":"/cal/work"}}}');
+    const s = await runOk(
+      loadSettings(input({ MCP_VDIR_CONFIG: ` ${path} `, XDG_CACHE_HOME: "/xdg-cache" })),
+    );
+    expect(s).toMatchObject({
+      cacheDir: "/xdg-cache/mcp-vdir",
+      cachePath: "/xdg-cache/mcp-vdir/cache.sqlite",
+      cacheSource: "XDG_CACHE_HOME",
+      cacheWorkers: 5,
+    });
+  });
+
+  it("takes the cache location and the worker count from the environment over the file", async () => {
+    const path = join(dir, "cache-env.json");
+    await writeFile(path, '{"cacheWorkers":5,"calendars":{"work":{"path":"/cal/work"}}}');
+    const s = await runOk(
+      loadSettings(
+        input({ MCP_VDIR_CONFIG: path, MCP_VDIR_CACHE_WORKERS: " 1 ", XDG_CACHE_HOME: "/elsewhere" }),
+      ),
+    );
+    expect(s.cacheWorkers).toBe(1);
+    expect(s.cacheDir).toBe("/elsewhere/mcp-vdir");
+  });
+
+  it("uses ~/.cache and 2 workers when nothing is set", async () => {
+    const s = await runOk(loadSettings(input({})));
+    expect(s).toMatchObject({
+      cacheDir: join(dir, ".cache", "mcp-vdir"),
+      cachePath: join(dir, ".cache", "mcp-vdir", "cache.sqlite"),
+      cacheSource: "default",
+      cacheWorkers: 2,
+    });
+    // an empty variable counts as unset
+    expect(
+      await runOk(loadSettings(input({ XDG_CACHE_HOME: "  ", MCP_VDIR_CACHE_WORKERS: "" }))),
+    ).toMatchObject({
+      cacheSource: "default",
+      cacheWorkers: 2,
+    });
+  });
+
+  it("reads the worker count from the file alone", async () => {
+    const path = join(dir, "workers.json");
+    await writeFile(path, '{"cacheWorkers":8,"calendars":{"work":{"path":"/cal/work"}}}');
+    expect((await runOk(loadSettings(input({ MCP_VDIR_CONFIG: path })))).cacheWorkers).toBe(8);
+  });
+
+  it("takes the directory of XDG_CACHE_HOME without looking at the disk", async () => {
+    const s = await runOk(loadSettings(input({ XDG_CACHE_HOME: join(dir, "never-created") })));
+    expect(s.cacheDir).toBe(join(dir, "never-created", "mcp-vdir"));
+  });
+
+  it("refuses to start with a relative XDG_CACHE_HOME, reported with the other problems", async () => {
+    const path = join(dir, "rel-cache.json");
+    await writeFile(path, '{"cacheWorkers":0,"typo":1}');
+    const e = await runFail(
+      loadSettings({
+        env: { XDG_CACHE_HOME: "relative", MCP_VDIR_CONFIG: path },
+        home: dir,
+        timezone: "Mars",
+      }),
+    );
+    expect(e).toBeInstanceOf(InvalidInput);
+    expect(e.message).toMatch(/^4 problems:/);
+    for (const part of [
+      'XDG_CACHE_HOME must be an absolute path, got "relative"',
+      "host time zone must be a known IANA zone",
+      "cacheWorkers must be a whole number from 1 to 8, got 0",
+      "unknown config key 'typo'",
+    ])
+      expect(e.message).toContain(part);
+  });
+
+  it("reports a relative XDG_CACHE_HOME next to a relative XDG_CONFIG_HOME, without reading a file", async () => {
+    const e = await runFail(loadSettings(input({ XDG_CACHE_HOME: "cache", XDG_CONFIG_HOME: "config" })));
+    expect(e.message).toMatch(/^2 problems:/);
+    expect(e.message).toContain('XDG_CACHE_HOME must be an absolute path, got "cache"');
+    expect(e.message).toContain("XDG_CONFIG_HOME must be an absolute path");
+  });
+
+  it("refuses to start with a bad worker count from the environment, naming the variable", async () => {
+    const e = await runFail(loadSettings(input({ MCP_VDIR_CACHE_WORKERS: "9" })));
+    expect(e).toBeInstanceOf(InvalidInput);
+    expect(e.message).toBe('MCP_VDIR_CACHE_WORKERS must be a whole number from 1 to 8, got "9"');
   });
 
   it.each([

@@ -26,6 +26,8 @@ inputs.mcp-vdir.url = "github:<you>/mcp-vdir";
     enable = true;
     # where new events go when a call names no calendar (required with several calendars)
     defaultCalendar = "work";
+    # how many background threads index the event cache (1 to 8; unset means 2)
+    cacheWorkers = 2;
     # one object per calendar; `path` is required, the rest is optional
     calendars = {
       work = {
@@ -54,6 +56,7 @@ Options:
 | `programs.mcp-vdir.enable` | bool | `false` | Install `mcp-vdir` into `home.packages`. |
 | `programs.mcp-vdir.package` | package | the flake's `default` package for your system | Override to use your own build or an overlay. |
 | `programs.mcp-vdir.defaultCalendar` | null or non-empty string | `null` | The calendar new events go to when a call names none. Required with several calendars; written to the config only when set. See [Default calendar](../README.md#default-calendar). |
+| `programs.mcp-vdir.cacheWorkers` | null or whole number from 1 to 8 | `null` | How many background threads index the [event cache](../README.md#event-cache); unset (or `null`) means 2. Read once at startup; applies per server process. Written to the config only when set. The location of the cache is not an option: it follows `XDG_CACHE_HOME`. |
 | `programs.mcp-vdir.calendars.<name>` | submodule | `{ }` | Settings of one calendar, by name. A typed object with the options below; an unknown option (a typo such as `emial`) is an evaluation error. |
 | `programs.mcp-vdir.calendars.<name>.path` | absolute path (string) | required | The calendar's vdir, the directory of its `.ics` files. |
 | `programs.mcp-vdir.calendars.<name>.email` | null or email address | `null` | Your address on the calendar: the organizer of invites (see [Invites](../README.md#invites)). Validated with the same rule as the server, so a typo fails at `home-manager switch` instead of breaking invites later. |
@@ -62,7 +65,7 @@ Options:
 There is no option for the time zone; set `TZ` in the environment of the MCP client's server process if the system zone is not the one you want.
 
 What the module does:
-- It writes `~/.config/mcp-vdir.json` through `xdg.configFile` with `defaultCalendar` and `calendars` (options that are not set stay out of the file); see [Configuration](../README.md#configuration). The package also ships an example config under `share/doc/mcp-vdir/examples/`. This replaces the interactive `mcp-vdir setup`. The file lives in the Nix store as a read-only symlink, so change the options instead of rerunning `setup`.
+- It writes `~/.config/mcp-vdir.json` through `xdg.configFile` with `defaultCalendar`, `cacheWorkers` and `calendars` (options that are not set stay out of the file); see [Configuration](../README.md#configuration). The package also ships an example config under `share/doc/mcp-vdir/examples/`. This replaces the interactive `mcp-vdir setup`. The file lives in the Nix store as a read-only symlink, so change the options instead of rerunning `setup`.
 - A calendar without `path` is an evaluation error.
 
 ## Wiring it into an MCP client
