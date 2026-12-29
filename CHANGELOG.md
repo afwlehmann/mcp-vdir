@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 4.1.0
 
 - **Event cache.** The server keeps a derived copy of the calendar files in a SQLite database, `$XDG_CACHE_HOME/mcp-vdir/cache.sqlite` (else `~/.cache/mcp-vdir/cache.sqlite`), and indexes it in background threads; a tool call never waits for it. The calendar files remain the only source of truth: the read tools use the cache for a calendar only while every file is unchanged since it was indexed, and otherwise read the files directly with the same output. Changes made by other programs are noticed by watching the calendar directories and by a check every 60 seconds. The cache can be deleted at any time. When its location cannot be used, the server logs why and works without the cache.
 - **New tool `refresh_cache`** queues the indexing of every calendar, one calendar or single `.ics` files; it changes no calendar file and works on read-only calendars. See [Event cache](README.md#event-cache).

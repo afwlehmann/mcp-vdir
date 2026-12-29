@@ -86,7 +86,7 @@ export const REFRESH_DESCRIPTION =
   "Refresh the server's event cache (a derived copy of the calendar files under the XDG cache directory; never a calendar file is changed, so nothing needs confirmation). Call it after creating, changing or removing `.ics` files by other means (for example a file an agent wrote itself): the server notices such changes on its own within about a minute, this makes it index them now. Without arguments every configured calendar is indexed; with `calendar` only that calendar; with `calendar` and `files` (plain `.ics` file names such as `abc123.ics`, at most 1000) only those files, which are read again even if they seem unchanged. The work runs in the background: the result says what was queued, not that it has finished; read-only calendars work too.";
 
 export const createServer = (settings: Settings, deps: ServerDeps): McpServer => {
-  const server = new McpServer({ name: "mcp-vdir", version: "4.0.0" });
+  const server = new McpServer({ name: "mcp-vdir", version: "4.1.0" });
   const cache = deps.cache ?? disabledCache(settings);
 
   /** A write tool: after the calendar's file was written the cache is told that the directory changed. */

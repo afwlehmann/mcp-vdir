@@ -31,7 +31,7 @@ buildNpmPackage {
     ];
   };
 
-  npmDepsHash = "sha256-TCeS4Sg2dA4+wgZjudN6QwKdbcm8ZDTdCeDo2RowpZA=";
+  npmDepsHash = "sha256-jGyHSxgBcRZF1Yyjr4vergcw2kb9jLW3c5lnhNj9uWo=";
 
   doCheck = true;
   checkPhase = ''
